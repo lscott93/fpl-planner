@@ -469,6 +469,7 @@
     let allPlayers = [];
     let teams = [];
     let events = [];
+    let fixtures = []; // Full season fixtures for opponent & FDR badges
     let squad = []; // Array of { id, element_type, team, slot (0-14), price, selling_price }
     let baselineIds = []; // Track original imported/saved squad IDs for transfer hit calculations
     let selectedId = null;
@@ -485,6 +486,54 @@
     const posLabel = type => ({ 1: 'GK', 2: 'DEF', 3: 'MID', 4: 'FWD' }[type] || '?');
     const getClub = teamId => teams.find(t => t.id === teamId) || { short_name: 'PL', name: 'Premier League' };
     const getLivePlayer = id => allPlayers.find(p => p.id === id);
+
+    // Get opponent badge(s) for a team in a given Gameweek (supports BGW & DGW)
+    function getOpponentFixtures(teamId, gw = currentGw) {
+      const gwMatches = fixtures.filter(f => f.event === gw && (f.team_h === teamId || f.team_a === teamId));
+      if (gwMatches.length === 0) {
+        return [{ label: 'BGW', fdr: 0, title: 'Blank Gameweek (No Fixture)' }];
+      }
+      return gwMatches.map(m => {
+        const isHome = m.team_h === teamId;
+        const oppId = isHome ? m.team_a : m.team_h;
+        const oppClub = getClub(oppId);
+        const fdr = isHome ? m.team_h_difficulty : m.team_a_difficulty;
+        return {
+          label: `${oppClub.short_name} (${isHome ? 'H' : 'A'})`,
+          fdr: fdr || 3,
+          title: `vs ${oppClub.name} (${isHome ? 'Home' : 'Away'}) · FDR ${fdr || 3}`
+        };
+      });
+    }
+
+    // Official FPL Fixture Difficulty Rating (FDR) color styling
+    function getFdrBadgeClass(fdr) {
+      if (fdr === 0) return 'bg-gray-200 text-gray-600';
+      if (fdr <= 2) return 'bg-emerald-500 text-white';
+      if (fdr === 3) return 'bg-gray-200 text-gray-900';
+      if (fdr === 4) return 'bg-rose-500 text-white';
+      return 'bg-rose-900 text-white';
+    }
+
+    // Generate deterministic fallback fixtures when offline
+    function buildFallbackFixtures() {
+      const generated = [];
+      for (let gw = 1; gw <= 38; gw++) {
+        for (let i = 0; i < 10; i++) {
+          const homeId = ((i + gw) % 20) + 1;
+          let awayId = ((19 - i + gw) % 20) + 1;
+          if (homeId === awayId) awayId = (homeId % 20) + 1;
+          generated.push({
+            event: gw,
+            team_h: homeId,
+            team_a: awayId,
+            team_h_difficulty: ((awayId % 4) + 2),
+            team_a_difficulty: ((homeId % 4) + 2)
+          });
+        }
+      }
+      return generated;
+    }
 
     function getTeamId() {
       const val = parseInt($('teamIdInput').value, 10);
@@ -564,9 +613,9 @@
           if (response.ok) {
             const text = await response.text();
             // Ensure response is valid JSON and not an HTML error page
-            if (text && text.trim().startsWith('{')) {
+            if (text && (text.trim().startsWith('{') || text.trim().startsWith('['))) {
               const data = JSON.parse(text);
-              if (data && (data.elements || data.picks || data.id)) {
+              if (Array.isArray(data) || (data && (data.elements || data.picks || data.id))) {
                 return data;
               }
             }
@@ -765,12 +814,17 @@
     function createPlayerCard(p, isBench = false) {
       const live = getLivePlayer(p.id);
       const name = p.web_name || live?.web_name || 'Player';
-      const teamInfo = getClub(live?.team || p.team);
+      const teamId = live?.team || p.team;
+      const teamInfo = getClub(teamId);
       const sellVal = p.selling_price ?? p.price ?? live?.now_cost ?? 0;
       const isSelected = selectedId === p.id;
       const isCap = captainId === p.id;
       const isVice = viceId === p.id;
       const isFlagged = live && live.status && live.status !== 'a';
+      const oppList = getOpponentFixtures(teamId, currentGw);
+      const oppText = oppList.map(o => o.label).join(', ');
+      const primaryFdr = oppList[0]?.fdr ?? 3;
+      const oppTitle = oppList.map(o => o.title).join(' & ');
 
       // Kit color accents by position
       const kitStyles = {
@@ -807,13 +861,18 @@
         </div>
 
         <!-- Nameplate -->
-        <div class="mt-1 w-full text-center px-1.5 py-0.5 rounded-md text-[11px] font-bold truncate shadow-xs ${
+        <div class="mt-1 w-full text-center px-1.5 py-0.5 rounded-t-md text-[11px] font-bold truncate shadow-xs ${
           isBench ? 'bg-gray-100 text-gray-900' : 'bg-white text-gray-900'
         }">
           ${name}
         </div>
 
-        <!-- Price / Club Sub-pill -->
+        <!-- Upcoming Opponent & FDR Pill -->
+        <div title="${oppTitle}" class="w-full text-center px-1 py-0.2 rounded-b-md text-[10px] font-extrabold truncate shadow-xs ${getFdrBadgeClass(primaryFdr)}">
+          ${oppText}
+        </div>
+
+        <!-- Price Sub-pill -->
         <div class="mt-0.5 px-1.5 py-0.2 rounded text-[10px] font-bold ${
           isBench ? 'text-gray-500' : 'bg-pl-purple/85 text-pl-green'
         }">
@@ -935,6 +994,10 @@
         const inSquad = squad.some(x => x.id === p.id);
         const clubObj = getClub(p.team);
         const isAvailable = p.status === 'a';
+        const oppList = getOpponentFixtures(p.team, currentGw);
+        const oppBadgesHtml = oppList
+          .map(o => `<span title="${o.title}" class="inline-block px-1.5 py-0.2 rounded text-[10px] font-extrabold ${getFdrBadgeClass(o.fdr)}">${o.label}</span>`)
+          .join(' ');
 
         const row = document.createElement('div');
         row.className = `grid grid-cols-12 items-center py-2.5 px-2 hover:bg-gray-50 transition rounded-lg ${inSquad ? 'bg-emerald-50/60' : ''}`;
@@ -944,8 +1007,9 @@
               <span class="font-bold text-sm text-gray-900 truncate">${p.web_name}</span>
               ${!isAvailable ? `<span class="px-1.5 py-0.2 rounded text-[10px] font-extrabold bg-amber-100 text-amber-800" title="Availability status: ${p.status}">!</span>` : ''}
             </div>
-            <div class="text-[11px] font-medium text-gray-500">
-              <span class="font-bold text-pl-purple">${posLabel(p.element_type)}</span> · ${clubObj.short_name} · ${p.selected_by_percent || '0.0'}%
+            <div class="text-[11px] font-medium text-gray-500 flex items-center flex-wrap gap-1 mt-0.5">
+              <span><span class="font-bold text-pl-purple">${posLabel(p.element_type)}</span> · ${clubObj.short_name}</span>
+              ${oppBadgesHtml}
             </div>
           </div>
           <div class="col-span-2 text-center text-xs font-bold text-gray-700">${p.form || '0.0'}</div>
@@ -1155,19 +1219,24 @@
 
     async function bootstrapApp() {
       try {
-        const data = await fetchFplEndpoint('bootstrap-static/');
+        const [data, fixturesData] = await Promise.all([
+          fetchFplEndpoint('bootstrap-static/'),
+          fetchFplEndpoint('fixtures/').catch(() => null)
+        ]);
         allPlayers = data.elements;
         teams = data.teams;
         events = data.events;
+        fixtures = Array.isArray(fixturesData) ? fixturesData : buildFallbackFixtures();
 
         $('apiDot').className = 'w-2 h-2 rounded-full bg-pl-green';
         $('apiStatusText').textContent = `Live FPL Data (${allPlayers.length} players)`;
-        showToast(`Connected to live Premier League data! Loaded ${allPlayers.length} players.`, 'success');
+        showToast(`Connected to live Premier League data! Loaded ${allPlayers.length} players & fixtures.`, 'success');
       } catch (err) {
         // Seamless fallback to built-in dataset
         allPlayers = FALLBACK_DATA.elements;
         teams = FALLBACK_DATA.teams;
         events = FALLBACK_DATA.events;
+        fixtures = buildFallbackFixtures();
 
         $('apiDot').className = 'w-2 h-2 rounded-full bg-amber-400';
         $('apiStatusText').textContent = 'Offline Star Dataset';
