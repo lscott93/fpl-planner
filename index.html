@@ -61,7 +61,28 @@ function render(){
  lines.forEach(line=>{const row=document.createElement('div');row.className='line';line.forEach(p=>row.append(slot(p)));pitch.append(row)});
  $('bench').innerHTML='';bench.sort((a,b)=>a.slot-b.slot).forEach(p=>$('bench').append(slot(p)));
 }
-function slot(p){const d=document.createElement('div');d.className='slot'+(selected===p.id?' selected':'');d.innerHTML=`<div class="shirt">${p.id===captainId?'C':p.id===viceId?'V':posName(p.element_type)}</div><div class="pname">${p.web_name||p.name||'Player'}</div><div class="price">${money(player(p.id)?.now_cost||p.price||0)} · ${club(player(p.id)?.team||p.team)}</div>`;d.onclick=()=>{selected=p.id;render();};return d}
+function slot(p){
+ const d=document.createElement('div');d.className='slot'+(selected===p.id?' selected':'');
+ const live=player(p.id);
+ const name=p.web_name||p.name||live?.web_name||(live?.first_name&&live?.second_name?live.first_name+' '+live.second_name:'Player');
+ const current=live?.now_cost??p.price??0;
+ d.innerHTML=`<div class="shirt">${p.id===captainId?'C':p.id===viceId?'V':posName(p.element_type)}</div><div class="pname" title="${name}">${name}</div><div class="price">${money(current)} · ${club(live?.team||p.team)}</div><button type="button" class="remove-player" style="margin-top:4px;padding:3px 6px;font-size:10px">Remove</button>`;
+ d.onclick=()=>{selected=p.id;render();};
+ d.querySelector('.remove-player').onclick=(ev)=>{ev.stopPropagation();removePlayer(p.id)};
+ return d
+}
+function removePlayer(id){
+ const ix=squad.findIndex(x=>x.id===id);
+ if(ix<0)return;
+ const p=squad[ix], live=player(id);
+ bank += p.selling_price ?? p.sell_price ?? p.price ?? live?.now_cost ?? 0;
+ squad.splice(ix,1);
+ if(captainId===id)captainId=null;
+ if(viceId===id)viceId=null;
+ if(selected===id)selected=null;
+ render();renderPlayers();
+ $('message').textContent='Player removed. You can now choose a replacement.';
+}
 function renderPlayers(){const q=$('search').value.toLowerCase(),pos=$('pos').value;$('players').innerHTML='';
  all.filter(p=>(!pos||p.element_type==pos)&&(`${p.web_name} ${club(p.team)}`.toLowerCase().includes(q))).slice(0,250).forEach(p=>{
  const row=document.createElement('div');row.className='player';row.innerHTML=`<div><b>${p.web_name}</b><small>${posName(p.element_type)} · ${club(p.team)} · ${p.status==='a'?'Available':p.status}</small></div><b>${money(p.now_cost)}</b><button>${squad.some(x=>x.id===p.id)?'Remove':'Add'}</button>`;
@@ -83,6 +104,6 @@ $('gw').onchange=()=>{gw=Number($('gw').value);loadSaved()};$('save').onclick=sa
 $('search').oninput=renderPlayers;$('pos').onchange=renderPlayers;
 $('captain').onclick=()=>{if(selected){captainId=selected;viceId=viceId===selected?null:viceId;render()}else $('message').textContent='Select a player on the pitch first.'};
 $('vice').onclick=()=>{if(selected&&selected!==captainId){viceId=selected;render()}else $('message').textContent='Select a different player first.'};
-$('loadTeam').onclick=async()=>{if(!events.length)return;const e=events.find(x=>x.is_current)?.id||gw;try{const r=await fetch(apiUrl(`entry/536128/event/${e}/picks/`));if(!r.ok)throw Error();const d=await r.json();squad=d.picks.map((p,i)=>{const pl=player(p.element);return {id:p.element,element_type:pl.element_type,team:pl.team,slot:p.position-1,price:pl.now_cost}});captainId=d.picks.find(p=>p.is_captain)?.element;viceId=d.picks.find(p=>p.is_vice_captain)?.element;bank=(d.entry_history?.bank??0);render();renderPlayers();$('message').textContent='Imported public picks for GW '+e+'. Bank is shown if available.'}catch{$('message').textContent='FPL did not provide public picks for this team/gameweek. Build your squad manually using the player list.'}};
+$('loadTeam').onclick=async()=>{if(!events.length)return;const e=events.find(x=>x.is_current)?.id||gw;try{const r=await fetch(apiUrl(`entry/536128/event/${e}/picks/`));if(!r.ok)throw Error();const d=await r.json();squad=d.picks.map((p,i)=>{const pl=player(p.element)||{};return {id:p.element,web_name:pl.web_name||pl.first_name+' '+pl.second_name,element_type:pl.element_type,team:pl.team,slot:p.position-1,price:pl.now_cost||p.selling_price,selling_price:p.selling_price??pl.now_cost}});captainId=d.picks.find(p=>p.is_captain)?.element;viceId=d.picks.find(p=>p.is_vice_captain)?.element;bank=(d.entry_history?.bank??0);render();renderPlayers();$('message').textContent='Imported public picks for GW '+e+'. Bank is shown if available.'}catch{$('message').textContent='FPL did not provide public picks for this team/gameweek. Build your squad manually using the player list.'}};
 init();
 </script></body></html>
