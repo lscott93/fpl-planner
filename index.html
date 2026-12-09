@@ -117,6 +117,13 @@
           >
             Import Squad
           </button>
+          <button 
+            id="openPasteModalBtn" 
+            title="Bypass CORS by pasting official FPL JSON directly"
+            class="ml-1 bg-purple-800 hover:bg-purple-700 text-white font-bold text-xs px-2.5 py-1.5 rounded-lg border border-purple-600 transition active:scale-95"
+          >
+            Paste JSON
+          </button>
         </div>
       </div>
     </div>
@@ -127,9 +134,12 @@
     
     <!-- Notification Banner (Dynamic Toast/Alert Box) -->
     <div id="toastBanner" class="mb-4 px-4 py-3 rounded-xl bg-white border-l-4 border-pl-purple shadow-sm flex items-center justify-between gap-3 transition-all">
-      <div class="flex items-center gap-2.5 text-sm">
+      <div class="flex items-center gap-2.5 text-sm flex-wrap">
         <span id="toastIcon" class="text-base">ℹ️</span>
         <span id="message" class="font-medium text-gray-800">Initializing FPL Planner...</span>
+        <button id="toastPasteTrigger" class="hidden text-xs font-extrabold text-pl-purple underline hover:text-purple-700">
+          Open Direct JSON Paste →
+        </button>
       </div>
       <button id="dismissToast" class="text-gray-400 hover:text-gray-600 text-xs font-bold px-2 py-1 rounded">✕</button>
     </div>
@@ -326,6 +336,40 @@
     </div>
   </div>
 
+  <!-- Direct FPL JSON Paste Modal (100% CORS-proof fallback) -->
+  <div id="pasteJsonModal" class="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-100">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-lg font-extrabold text-gray-900">Direct Official FPL Import</h3>
+        <button id="closePasteModal" class="text-gray-400 hover:text-gray-700 font-bold text-sm px-2 py-1">✕</button>
+      </div>
+      <p class="text-xs text-gray-600 leading-relaxed mb-3">
+        If public CORS proxies are rate-limited by the Premier League servers, you can load your exact squad directly from the official API in 3 seconds:
+      </p>
+      <ol class="text-xs text-gray-700 space-y-2 mb-3 bg-gray-50 p-3.5 rounded-xl border border-gray-200">
+        <li>
+          <span class="font-bold text-pl-purple">1. Open your official FPL Picks link:</span><br>
+          <a id="officialPicksLink" href="#" target="_blank" rel="noopener noreferrer" class="text-indigo-600 font-bold underline break-all hover:text-indigo-800">
+            https://fantasy.premierleague.com/api/entry/536128/event/1/picks/
+          </a>
+        </li>
+        <li><span class="font-bold text-pl-purple">2. Copy everything:</span> Press <kbd class="px-1.5 py-0.5 bg-white border rounded text-[11px]">Ctrl+A</kbd> then <kbd class="px-1.5 py-0.5 bg-white border rounded text-[11px]">Ctrl+C</kbd> in that tab.</li>
+        <li><span class="font-bold text-pl-purple">3. Paste below & click Load Squad:</span></li>
+      </ol>
+      <textarea 
+        id="jsonPasteInput" 
+        rows="5" 
+        placeholder='Paste the JSON response starting with {"active_chip":... here'
+        class="w-full p-3 text-xs font-mono bg-gray-50 border border-gray-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-pl-purple"
+      ></textarea>
+      <p id="pasteErrorMsg" class="text-xs text-rose-600 font-semibold mt-1.5 hidden"></p>
+      <div class="flex justify-end gap-2 mt-4">
+        <button id="cancelPasteBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-gray-100 text-gray-700 hover:bg-gray-200">Cancel</button>
+        <button id="applyPastedJsonBtn" class="px-4 py-2 rounded-xl text-xs font-bold bg-pl-purple text-white hover:bg-pl-purpleDark shadow-sm">Load Squad from JSON</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     /**
      * FPL PLANNER PRO - Application Logic
@@ -412,9 +456,14 @@
     // 2. APPLICATION STATE & HELPERS
     // ==========================================
     const FPL_BASE = 'https://fantasy.premierleague.com/api/';
-    const CORS_PROXIES = [
-      url => `https://corsproxy.io/?${encodeURIComponent(url)}`,
-      url => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`
+    const ENDPOINT_BUILDERS = [
+      // 1. Local / Vercel / Netlify reverse proxy (matches original '/api/' route if deployed)
+      endpoint => `/api/${endpoint}`,
+      // 2. Multiple resilient public CORS proxies
+      endpoint => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(FPL_BASE + endpoint)}`,
+      endpoint => `https://api.allorigins.win/raw?url=${encodeURIComponent(FPL_BASE + endpoint)}`,
+      endpoint => `https://corsproxy.io/?url=${encodeURIComponent(FPL_BASE + endpoint)}`,
+      endpoint => `https://thingproxy.freeboard.io/fetch/${FPL_BASE + endpoint}`
     ];
 
     let allPlayers = [];
@@ -442,16 +491,23 @@
       return Number.isFinite(val) && val > 0 ? val : 536128;
     }
 
-    function storageKey(gwNum = currentGw) {
-      return `fpl-pro-team-${getTeamId()}-gw-${gwNum}`;
+    function storageKey(gw) {
+      return `fpl-planner-v2-${getTeamId()}-gw-${gw}`;
     }
 
-    function showToast(msg, type = 'info') {
+    function showToast(msg, type = 'info', showPasteLink = false) {
       const banner = $('toastBanner');
       const icon = $('toastIcon');
+      const pasteBtn = $('toastPasteTrigger');
       $('message').textContent = msg;
       banner.classList.remove('hidden', 'border-pl-purple', 'border-emerald-500', 'border-amber-500', 'border-rose-500');
       
+      if (showPasteLink) {
+        pasteBtn.classList.remove('hidden');
+      } else {
+        pasteBtn.classList.add('hidden');
+      }
+
       if (type === 'success') {
         banner.classList.add('border-emerald-500');
         icon.textContent = '✅';
@@ -490,27 +546,41 @@
     // 3. RESILIENT MULTI-PROXY API FETCHER
     // ==========================================
     async function fetchFplEndpoint(endpoint) {
-      const targetUrl = FPL_BASE + endpoint;
-      
-      // Try proxies sequentially with timeout
-      for (const buildProxyUrl of CORS_PROXIES) {
+      let lastStatus = null;
+
+      for (const buildUrl of ENDPOINT_BUILDERS) {
+        const url = buildUrl(endpoint);
         try {
           const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 7000);
-          const response = await fetch(buildProxyUrl(targetUrl), { signal: controller.signal });
+          const timeoutId = setTimeout(() => controller.abort(), 6500);
+          const response = await fetch(url, { signal: controller.signal });
           clearTimeout(timeoutId);
-          
+
+          if (response.status === 404 && !url.startsWith('/api/')) {
+            lastStatus = 404;
+            continue;
+          }
+
           if (response.ok) {
-            const data = await response.json();
-            if (data && (data.elements || data.picks)) {
-              return data;
+            const text = await response.text();
+            // Ensure response is valid JSON and not an HTML error page
+            if (text && text.trim().startsWith('{')) {
+              const data = JSON.parse(text);
+              if (data && (data.elements || data.picks || data.id)) {
+                return data;
+              }
             }
+          } else {
+            lastStatus = response.status;
           }
         } catch (err) {
-          // Continue to next proxy
+          // Proceed to next endpoint in cascade
         }
       }
-      throw new Error('All CORS proxies failed or timed out');
+
+      const error = new Error(lastStatus === 404 ? '404_NOT_FOUND' : 'CORS_OR_NETWORK_BLOCKED');
+      error.status = lastStatus;
+      throw error;
     }
 
     // ==========================================
@@ -960,54 +1030,107 @@
       activeChip = 'none';
     }
 
+    function applyImportedPicksData(data, teamId, gwLabel) {
+      if (!data || !Array.isArray(data.picks) || data.picks.length === 0) {
+        throw new Error('JSON does not contain a valid "picks" array.');
+      }
+
+      squad = data.picks.map(pick => {
+        const live = getLivePlayer(pick.element) || {};
+        const sellPrice = pick.selling_price ?? live.now_cost ?? 0;
+        return {
+          id: pick.element,
+          web_name: live.web_name || `Player #${pick.element}`,
+          element_type: live.element_type || 3,
+          team: live.team || 1,
+          slot: pick.position - 1,
+          price: live.now_cost || sellPrice,
+          selling_price: sellPrice
+        };
+      });
+
+      baselineIds = squad.map(p => p.id);
+      captainId = data.picks.find(p => p.is_captain)?.element || null;
+      viceId = data.picks.find(p => p.is_vice_captain)?.element || null;
+      bank = data.entry_history?.bank ?? 0;
+      freeTransfers = 1;
+      activeChip = data.active_chip || 'none';
+      selectedId = null;
+      swapMode = false;
+
+      $('ftInput').value = '1';
+      $('chipSelect').value = activeChip;
+      renderAll();
+      saveCurrentPlan();
+      showToast(`Imported Team ${teamId} (${gwLabel}) · Bank: ${formatMoney(bank)}`, 'success');
+    }
+
+    function getBestAvailableGwForImport() {
+      if (!events.length) return currentGw;
+      const currentEv = events.find(e => e.is_current);
+      if (currentEv) return Math.min(currentGw, currentEv.id);
+      const finishedEvents = events.filter(e => e.finished);
+      if (finishedEvents.length > 0) {
+        const lastFinished = finishedEvents[finishedEvents.length - 1].id;
+        return Math.min(currentGw, lastFinished);
+      }
+      return 1;
+    }
+
     async function importPublicTeam() {
       const teamId = getTeamId();
       if (!events.length) return;
 
-      // Determine best gameweek to fetch picks for (current active GW or selected GW)
-      const activeEvent = events.find(e => e.is_current) || events.find(e => e.is_next) || events[0];
-      const fetchGw = Math.min(currentGw, activeEvent.id);
-
-      showToast(`Importing public squad for Team ID ${teamId} (GW ${fetchGw})...`, 'info');
+      const fetchGw = getBestAvailableGwForImport();
+      showToast(`Importing Team ID ${teamId} for GW ${fetchGw}...`, 'info');
       $('loadTeamBtn').disabled = true;
 
       try {
-        const data = await fetchFplEndpoint(`entry/${teamId}/event/${fetchGw}/picks/`);
-        if (!data || !Array.isArray(data.picks)) throw new Error('Invalid picks payload');
+        // Fetch manager profile in parallel if available to show team name
+        const entryPromise = fetchFplEndpoint(`entry/${teamId}/`).catch(() => null);
+        const picksData = await fetchFplEndpoint(`entry/${teamId}/event/${fetchGw}/picks/`);
+        const entryData = await entryPromise;
 
-        squad = data.picks.map(pick => {
-          const live = getLivePlayer(pick.element) || {};
-          const sellPrice = pick.selling_price ?? live.now_cost ?? 0;
-          return {
-            id: pick.element,
-            web_name: live.web_name || `Player #${pick.element}`,
-            element_type: live.element_type || 3,
-            team: live.team || 1,
-            slot: pick.position - 1,
-            price: live.now_cost || sellPrice,
-            selling_price: sellPrice
-          };
-        });
-
-        baselineIds = squad.map(p => p.id);
-        captainId = data.picks.find(p => p.is_captain)?.element || null;
-        viceId = data.picks.find(p => p.is_vice_captain)?.element || null;
-        bank = data.entry_history?.bank ?? 0;
-        freeTransfers = 1;
-        activeChip = 'none';
-        selectedId = null;
-        swapMode = false;
-
-        $('ftInput').value = '1';
-        $('chipSelect').value = 'none';
-        renderAll();
-        saveCurrentPlan();
-        showToast(`Successfully imported Team ${teamId} (GW ${fetchGw}) · Bank: ${formatMoney(bank)}`, 'success');
+        const label = entryData?.name ? `${entryData.name} · GW ${fetchGw}` : `GW ${fetchGw}`;
+        applyImportedPicksData(picksData, teamId, label);
       } catch (err) {
-        showToast(`Could not fetch public picks for Team ${teamId}. FPL API may be updating or Team ID is invalid—build your squad manually below.`, 'warn');
+        if (err.status === 404) {
+          showToast(
+            `Team ID ${teamId} or GW ${fetchGw} returned 404 (not found for the current FPL season). Verify your Team ID or use Direct JSON Paste.`,
+            'warn',
+            true
+          );
+        } else {
+          showToast(
+            `CORS proxies were blocked by FPL servers for Team ${teamId}. Click "Open Direct JSON Paste" to load your squad in 1 click.`,
+            'warn',
+            true
+          );
+        }
       } finally {
         $('loadTeamBtn').disabled = false;
       }
+    }
+
+    function openPasteJsonModal() {
+      const teamId = getTeamId();
+      const fetchGw = getBestAvailableGwForImport();
+      const url = `${FPL_BASE}entry/${teamId}/event/${fetchGw}/picks/`;
+      const linkEl = $('officialPicksLink');
+      linkEl.href = url;
+      linkEl.textContent = url;
+
+      $('jsonPasteInput').value = '';
+      $('pasteErrorMsg').classList.add('hidden');
+      const modal = $('pasteJsonModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closePasteJsonModal() {
+      const modal = $('pasteJsonModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
     }
 
     // ==========================================
@@ -1057,6 +1180,32 @@
 
     // Wire up UI controls
     $('dismissToast').onclick = () => $('toastBanner').classList.add('hidden');
+    $('toastPasteTrigger').onclick = openPasteJsonModal;
+    $('openPasteModalBtn').onclick = openPasteJsonModal;
+    $('closePasteModal').onclick = closePasteJsonModal;
+    $('cancelPasteBtn').onclick = closePasteJsonModal;
+
+    $('applyPastedJsonBtn').onclick = () => {
+      const raw = $('jsonPasteInput').value.trim();
+      const errEl = $('pasteErrorMsg');
+      errEl.classList.add('hidden');
+
+      if (!raw) {
+        errEl.textContent = 'Please paste the JSON text from the FPL API tab first.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      try {
+        const parsed = JSON.parse(raw);
+        applyImportedPicksData(parsed, getTeamId(), `GW ${getBestAvailableGwForImport()} JSON`);
+        closePasteJsonModal();
+      } catch (e) {
+        errEl.textContent = 'Invalid JSON format. Make sure you copied the entire page text (Ctrl+A, Ctrl+C).';
+        errEl.classList.remove('hidden');
+      }
+    };
+
     $('loadTeamBtn').onclick = importPublicTeam;
     $('saveBtn').onclick = saveCurrentPlan;
 
