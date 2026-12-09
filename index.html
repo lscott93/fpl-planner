@@ -15,7 +15,7 @@ button{cursor:pointer;font-weight:650}button.primary{background:var(--deep);colo
 .layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr);gap:16px}.panel{background:white;border-radius:12px;padding:16px;box-shadow:0 1px 3px #0000000c}.panel h2{margin:0 0 12px;font-size:18px}
 .pitch{background:repeating-linear-gradient(0deg,#087a43 0 52px,#0b8449 52px 104px);border:3px solid white;outline:1px solid #ddd;border-radius:10px;padding:18px 8px;min-height:500px;display:flex;flex-direction:column;justify-content:space-around;gap:12px}
 .line{display:flex;justify-content:space-evenly;gap:4px;flex-wrap:wrap}.slot{width:78px;text-align:center;color:white;cursor:pointer}.shirt{height:37px;width:43px;margin:0 auto 4px;background:#f6f6f6;border:2px solid #ddd;border-radius:8px 8px 5px 5px;color:var(--deep);display:grid;place-items:center;font-size:11px;font-weight:800;position:relative}.slot.selected .shirt{outline:3px solid var(--green)}.pname{font-size:11px;background:#fff;color:#222;border-radius:4px;padding:2px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.price{font-size:10px;color:#eafff2}
-.bench{display:flex;gap:8px;margin-top:12px;justify-content:space-around;flex-wrap:wrap}.bench .slot{color:#333}.bench .pname{background:#eee}.bench .shirt{background:#eee}
+.bench{display:flex;gap:8px;margin-top:12px;justify-content:space-around;flex-wrap:wrap}.bench .slot{color:#333}.bench .pname{background:#eee}.bench .shirt{background:#eee}.remove-player{display:block;width:100%;margin:4px auto 0;padding:3px 4px!important;font-size:10px!important;line-height:1.2;background:#fff!important;color:#37003c!important;border:1px solid #fff!important;border-radius:5px}
 .searchrow{display:flex;gap:8px;margin-bottom:10px}.searchrow input{min-width:0;flex:1}.players{max-height:440px;overflow:auto}.player{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid #eee}.player small{display:block;color:var(--muted)}.player button{padding:6px 9px}
 .notice{padding:10px 12px;background:#fff8df;border-radius:8px;margin:0 0 14px;font-size:13px}.status{font-size:13px;color:var(--muted);margin:8px 0}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 @media(max-width:760px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.pitch{min-height:440px}.slot{width:67px}}
@@ -44,7 +44,7 @@ button{cursor:pointer;font-weight:650}button.primary{background:var(--deep);colo
 </main>
 <script>
 const apiUrl=path=>'/api/'+path;
-let all=[],teams=[],positions=[],events=[],squad=[],selected=null,captainId=null,viceId=null,gw=1,bank=1000;
+let all=[],teams=[],positions=[],events=[],squad=[],selected=null,captainId=null,viceId=null,gw=1,bank=1000,replacementSlot=null;
 const $=id=>document.getElementById(id), money=n=>'£'+(n/10).toFixed(1)+'m';
 function key(){return 'fpl-planner-536128-gw-'+gw}
 function posName(p){return ({1:'GK',2:'DEF',3:'MID',4:'FWD'})[p]||'?'}
@@ -62,45 +62,70 @@ function render(){
  $('bench').innerHTML='';bench.sort((a,b)=>a.slot-b.slot).forEach(p=>$('bench').append(slot(p)));
 }
 function slot(p){
- const d=document.createElement('div');d.className='slot'+(selected===p.id?' selected':'');
+ const d=document.createElement('div');
+ d.className='slot'+(selected===p.id?' selected':'');
  const live=player(p.id);
  const name=p.web_name||p.name||live?.web_name||(live?.first_name&&live?.second_name?live.first_name+' '+live.second_name:'Player');
  const current=live?.now_cost??p.price??0;
- d.innerHTML=`<div class="shirt">${p.id===captainId?'C':p.id===viceId?'V':posName(p.element_type)}</div><div class="pname" title="${name}">${name}</div><div class="price">${money(current)} · ${club(live?.team||p.team)}</div><button type="button" class="remove-player" style="margin-top:4px;padding:3px 6px;font-size:10px">Remove</button>`;
+ d.innerHTML=`<div class="shirt">${p.id===captainId?'C':p.id===viceId?'V':posName(p.element_type)}</div><div class="pname" title="${name}">${name}</div><div class="price">${money(current)} · ${club(live?.team||p.team)}</div><button type="button" class="remove-player">Remove</button>`;
  d.onclick=()=>{selected=p.id;render();};
  d.querySelector('.remove-player').onclick=(ev)=>{ev.stopPropagation();removePlayer(p.id)};
- return d
+ return d;
 }
 function removePlayer(id){
  const ix=squad.findIndex(x=>x.id===id);
  if(ix<0)return;
  const p=squad[ix], live=player(id);
+ // Imported FPL picks include the actual selling price (in tenths of a million).
  bank += p.selling_price ?? p.sell_price ?? p.price ?? live?.now_cost ?? 0;
+ replacementSlot=p.slot;
  squad.splice(ix,1);
  if(captainId===id)captainId=null;
  if(viceId===id)viceId=null;
  if(selected===id)selected=null;
  render();renderPlayers();
- $('message').textContent='Player removed. You can now choose a replacement.';
+ $('message').textContent='Player removed. Your next addition will take that player's place.';
 }
-function renderPlayers(){const q=$('search').value.toLowerCase(),pos=$('pos').value;$('players').innerHTML='';
+function renderPlayers(){
+ const q=$('search').value.toLowerCase(),pos=$('pos').value;
+ $('players').innerHTML='';
  all.filter(p=>(!pos||p.element_type==pos)&&(`${p.web_name} ${club(p.team)}`.toLowerCase().includes(q))).slice(0,250).forEach(p=>{
- const row=document.createElement('div');row.className='player';row.innerHTML=`<div><b>${p.web_name}</b><small>${posName(p.element_type)} · ${club(p.team)} · ${p.status==='a'?'Available':p.status}</small></div><b>${money(p.now_cost)}</b><button>${squad.some(x=>x.id===p.id)?'Remove':'Add'}</button>`;
- row.querySelector('button').onclick=()=>toggle(p);$('players').append(row);
- })}
-function toggle(p){const ix=squad.findIndex(x=>x.id===p.id);if(ix>=0){bank+=p.now_cost;squad.splice(ix,1);if(captainId===p.id)captainId=null;if(viceId===p.id)viceId=null}
- else{if(squad.length>=15){$('message').textContent='Squad already has 15 players. Remove one before adding another.';return}
- if(squad.filter(x=>x.element_type===p.element_type).length>=({1:2,2:5,3:5,4:3})[p.element_type]){$('message').textContent='Position limit reached for '+posName(p.element_type);return}
- if(squad.filter(x=>x.team===p.team).length>=3){$('message').textContent='Maximum of 3 players per club.';return}
- if(p.now_cost>bank){$('message').textContent='Not enough money in the bank.';return}
- bank-=p.now_cost;squad.push({id:p.id,element_type:p.element_type,team:p.team,slot:squad.length,price:p.now_cost})}
- selected=p.id;render();renderPlayers()}
+  const row=document.createElement('div');row.className='player';
+  row.innerHTML=`<div><b>${p.web_name}</b><small>${posName(p.element_type)} · ${club(p.team)} · ${p.status==='a'?'Available':p.status}</small></div><b>${money(p.now_cost)}</b><button>${squad.some(x=>x.id===p.id)?'Remove':'Add'}</button>`;
+  row.querySelector('button').onclick=()=>toggle(p);
+  $('players').append(row);
+ });
+}
+function toggle(p){
+ const ix=squad.findIndex(x=>x.id===p.id);
+ if(ix>=0){removePlayer(p.id);return;}
+ if(squad.length>=15){$('message').textContent='Squad already has 15 players. Remove one before adding another.';return;}
+ if(squad.filter(x=>x.element_type===p.element_type).length>=({1:2,2:5,3:5,4:3})[p.element_type]){
+  $('message').textContent='Position limit reached for '+posName(p.element_type);return;
+ }
+ if(squad.filter(x=>x.team===p.team).length>=3){$('message').textContent='Maximum of 3 players per club.';return;}
+ if(p.now_cost>bank){$('message').textContent='Not enough money in the bank.';return;}
+ const occupied=new Set(squad.map(x=>x.slot));
+ let slot;
+ if(replacementSlot!==null && !occupied.has(replacementSlot)){
+  slot=replacementSlot;
+ }else{
+  slot=Array.from({length:15},(_,i)=>i).find(i=>!occupied.has(i));
+ }
+ if(slot===undefined){$('message').textContent='No free squad position. Remove a player first.';return;}
+ bank-=p.now_cost;
+ squad.push({id:p.id,element_type:p.element_type,team:p.team,slot,price:p.now_cost,selling_price:p.now_cost});
+ replacementSlot=null;
+ selected=p.id;
+ render();renderPlayers();
+ $('message').textContent=slot<11?'Player added to the starting XI.':'Player added to the bench.';
+}
 function save(){localStorage.setItem(key(),JSON.stringify({squad,bank,captainId,viceId}));$('message').textContent='Saved Gameweek '+gw+' in this browser.'}
-function loadSaved(){const s=localStorage.getItem(key());if(s){try{const d=JSON.parse(s);squad=d.squad||[];bank=d.bank??1000;captainId=d.captainId;viceId=d.viceId}catch{}}else{squad=[];bank=1000;captainId=viceId=null}render();renderPlayers()}
+function loadSaved(){replacementSlot=null;const s=localStorage.getItem(key());if(s){try{const d=JSON.parse(s);squad=d.squad||[];bank=d.bank??1000;captainId=d.captainId;viceId=d.viceId}catch{}}else{squad=[];bank=1000;captainId=viceId=null}render();renderPlayers()}
 async function init(){try{$('message').textContent='Loading FPL players and gameweeks…';const r=await fetch(apiUrl('bootstrap-static/'));if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();all=d.elements;teams=d.teams;positions=d.element_types;events=d.events;
  $('gw').innerHTML=events.map(e=>`<option value="${e.id}">GW ${e.id}${e.is_current?' · Current':e.is_next?' · Next':''}</option>`).join('');gw=(events.find(e=>e.is_next)||events.find(e=>e.is_current)||events[0]).id;$('gw').value=gw;loadSaved();$('message').textContent=`Loaded ${all.length} players. Select players to build your squad.`}
  catch(e){$('message').textContent='Could not load live data (network/CORS proxy issue). Try again later; saved plans remain available.'}}
-$('gw').onchange=()=>{gw=Number($('gw').value);loadSaved()};$('save').onclick=save;$('clear').onclick=()=>{if(confirm('Clear this gameweek plan?')){squad=[];bank=1000;captainId=viceId=null;render();renderPlayers();save()}};
+$('gw').onchange=()=>{gw=Number($('gw').value);loadSaved()};$('save').onclick=save;$('clear').onclick=()=>{if(confirm('Clear this gameweek plan?')){squad=[];bank=1000;replacementSlot=null;captainId=viceId=null;render();renderPlayers();save()}};
 $('search').oninput=renderPlayers;$('pos').onchange=renderPlayers;
 $('captain').onclick=()=>{if(selected){captainId=selected;viceId=viceId===selected?null:viceId;render()}else $('message').textContent='Select a player on the pitch first.'};
 $('vice').onclick=()=>{if(selected&&selected!==captainId){viceId=selected;render()}else $('message').textContent='Select a different player first.'};
