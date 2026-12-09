@@ -408,130 +408,14 @@
 
   <script>
     // ==========================================
-    // 1. MULTI-PROXY LIVE FETCH & OFFLINE FALLBACK
+    // 1. CORE UTILITIES & GLOBAL STATE
     // ==========================================
-    const PROXY_BUILDERS = [
-      {
-        name: 'Local /api/',
-        build: endpoint => `/api/${endpoint}`,
-        unwrap: data => data
-      },
-      {
-        name: 'CodeTabs Proxy',
-        build: endpoint => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(`https://fantasy.premierleague.com/api/${endpoint}`)}`,
-        unwrap: data => data
-      },
-      {
-        name: 'AllOrigins Get',
-        build: endpoint => `https://api.allorigins.win/get?url=${encodeURIComponent(`https://fantasy.premierleague.com/api/${endpoint}`)}`,
-        unwrap: data => (data && typeof data.contents === 'string') ? JSON.parse(data.contents) : data
-      },
-      {
-        name: 'CorsProxy.io',
-        build: endpoint => `https://corsproxy.io/?url=${encodeURIComponent(`https://fantasy.premierleague.com/api/${endpoint}`)}`,
-        unwrap: data => data
-      },
-      {
-        name: 'AllOrigins Raw',
-        build: endpoint => `https://api.allorigins.win/raw?url=${encodeURIComponent(`https://fantasy.premierleague.com/api/${endpoint}`)}`,
-        unwrap: data => data
-      }
-    ];
+    const $ = id => document.getElementById(id);
+    const formatMoney = tenths => '£' + ((tenths || 0) / 10).toFixed(1) + 'm';
+    const posLabel = type => ({ 1: 'GK', 2: 'DEF', 3: 'MID', 4: 'FWD' })[type] || '?';
+    const getTeamId = () => ($('teamIdInput')?.value || '536128').trim() || '536128';
+    const storageKey = gw => `fpl-planner-pro-${getTeamId()}-gw-${gw}`;
 
-    // Built-in Premier League clubs & top players fallback if offline or rate-limited
-    const FALLBACK_TEAMS = [
-      { id: 1, name: 'Arsenal', short_name: 'ARS', color: '#EF0107', text: '#FFFFFF' },
-      { id: 2, name: 'Aston Villa', short_name: 'AVL', color: '#670E36', text: '#95BFE5' },
-      { id: 3, name: 'Bournemouth', short_name: 'BOU', color: '#DA291C', text: '#000000' },
-      { id: 4, name: 'Brentford', short_name: 'BRE', color: '#E30613', text: '#FFFFFF' },
-      { id: 5, name: 'Brighton', short_name: 'BHA', color: '#0057B8', text: '#FFFFFF' },
-      { id: 6, name: 'Chelsea', short_name: 'CHE', color: '#034694', text: '#FFFFFF' },
-      { id: 7, name: 'Crystal Palace', short_name: 'CRY', color: '#1B458F', text: '#C4122E' },
-      { id: 8, name: 'Everton', short_name: 'EVE', color: '#003399', text: '#FFFFFF' },
-      { id: 9, name: 'Fulham', short_name: 'FUL', color: '#FFFFFF', text: '#000000' },
-      { id: 10, name: 'Ipswich', short_name: 'IPS', color: '#3A64A3', text: '#FFFFFF' },
-      { id: 11, name: 'Leicester', short_name: 'LEI', color: '#003090', text: '#FDBE11' },
-      { id: 12, name: 'Liverpool', short_name: 'LIV', color: '#C8102E', text: '#FFFFFF' },
-      { id: 13, name: 'Man City', short_name: 'MCI', color: '#6CABDD', text: '#1C2C5B' },
-      { id: 14, name: 'Man Utd', short_name: 'MUN', color: '#DA291C', text: '#FFFFFF' },
-      { id: 15, name: 'Newcastle', short_name: 'NEW', color: '#241F20', text: '#FFFFFF' },
-      { id: 16, name: "Nott'm Forest", short_name: 'NFO', color: '#DD0000', text: '#FFFFFF' },
-      { id: 17, name: 'Southampton', short_name: 'SOU', color: '#D71920', text: '#FFFFFF' },
-      { id: 18, name: 'Spurs', short_name: 'TOT', color: '#132257', text: '#FFFFFF' },
-      { id: 19, name: 'West Ham', short_name: 'WHU', color: '#7A263A', text: '#1BB1E7' },
-      { id: 20, name: 'Wolves', short_name: 'WOL', color: '#FDB913', text: '#231F20' }
-    ];
-
-    const FALLBACK_PLAYERS = [
-      // Goalkeepers (1)
-      { id: 101, web_name: 'Raya', element_type: 1, team: 1, now_cost: 56, total_points: 112, form: '4.8', selected_by_percent: '31.4', status: 'a' },
-      { id: 102, web_name: 'Alisson', element_type: 1, team: 12, now_cost: 55, total_points: 98, form: '4.5', selected_by_percent: '12.1', status: 'a' },
-      { id: 103, web_name: 'Pickford', element_type: 1, team: 8, now_cost: 50, total_points: 104, form: '5.1', selected_by_percent: '16.8', status: 'a' },
-      { id: 104, web_name: 'Sels', element_type: 1, team: 16, now_cost: 49, total_points: 118, form: '5.6', selected_by_percent: '19.2', status: 'a' },
-      { id: 105, web_name: 'Flekken', element_type: 1, team: 4, now_cost: 45, total_points: 89, form: '3.9', selected_by_percent: '14.5', status: 'a' },
-      { id: 106, web_name: 'Fabianski', element_type: 1, team: 19, now_cost: 41, total_points: 54, form: '3.0', selected_by_percent: '18.0', status: 'a' },
-      // Defenders (2)
-      { id: 201, web_name: 'Alexander-Arnold', element_type: 2, team: 12, now_cost: 73, total_points: 128, form: '6.2', selected_by_percent: '33.5', status: 'a' },
-      { id: 202, web_name: 'Gabriel', element_type: 2, team: 1, now_cost: 64, total_points: 121, form: '5.8', selected_by_percent: '29.4', status: 'a' },
-      { id: 203, web_name: 'Saliba', element_type: 2, team: 1, now_cost: 63, total_points: 114, form: '5.2', selected_by_percent: '27.1', status: 'a' },
-      { id: 204, web_name: 'Van Dijk', element_type: 2, team: 12, now_cost: 65, total_points: 124, form: '5.9', selected_by_percent: '25.8', status: 'a' },
-      { id: 205, web_name: 'Gvardiol', element_type: 2, team: 13, now_cost: 61, total_points: 109, form: '4.4', selected_by_percent: '24.6', status: 'a' },
-      { id: 206, web_name: 'Aina', element_type: 2, team: 16, now_cost: 53, total_points: 119, form: '6.0', selected_by_percent: '26.7', status: 'a' },
-      { id: 207, web_name: 'Robinson', element_type: 2, team: 9, now_cost: 50, total_points: 107, form: '5.3', selected_by_percent: '23.4', status: 'a' },
-      { id: 208, web_name: 'Hall', element_type: 2, team: 15, now_cost: 51, total_points: 105, form: '6.4', selected_by_percent: '22.9', status: 'a' },
-      { id: 209, web_name: 'Pedro Porro', element_type: 2, team: 18, now_cost: 55, total_points: 96, form: '4.1', selected_by_percent: '21.0', status: 'a' },
-      { id: 210, web_name: 'Mykolenko', element_type: 2, team: 8, now_cost: 44, total_points: 81, form: '4.0', selected_by_percent: '11.3', status: 'a' },
-      { id: 211, web_name: 'Greaves', element_type: 2, team: 10, now_cost: 40, total_points: 46, form: '2.1', selected_by_percent: '13.4', status: 'a' },
-      // Midfielders (3)
-      { id: 301, web_name: 'M.Salah', element_type: 3, team: 12, now_cost: 137, total_points: 238, form: '10.8', selected_by_percent: '71.2', status: 'a' },
-      { id: 302, web_name: 'Palmer', element_type: 3, team: 6, now_cost: 114, total_points: 184, form: '7.6', selected_by_percent: '64.5', status: 'a' },
-      { id: 303, web_name: 'Saka', element_type: 3, team: 1, now_cost: 103, total_points: 149, form: '5.5', selected_by_percent: '34.0', status: 'd' },
-      { id: 304, web_name: 'Mbeumo', element_type: 3, team: 4, now_cost: 79, total_points: 158, form: '7.2', selected_by_percent: '38.4', status: 'a' },
-      { id: 305, web_name: 'Gordon', element_type: 3, team: 15, now_cost: 76, total_points: 129, form: '6.8', selected_by_percent: '25.1', status: 'a' },
-      { id: 306, web_name: 'Bruno Fernandes', element_type: 3, team: 14, now_cost: 84, total_points: 121, form: '5.7', selected_by_percent: '17.9', status: 'a' },
-      { id: 307, web_name: 'Luis Díaz', element_type: 3, team: 12, now_cost: 75, total_points: 126, form: '5.4', selected_by_percent: '22.3', status: 'a' },
-      { id: 308, web_name: 'Son', element_type: 3, team: 18, now_cost: 98, total_points: 118, form: '4.9', selected_by_percent: '14.2', status: 'a' },
-      { id: 309, web_name: 'Rogers', element_type: 3, team: 2, now_cost: 56, total_points: 112, form: '5.8', selected_by_percent: '27.8', status: 'a' },
-      { id: 310, web_name: 'Amad', element_type: 3, team: 14, now_cost: 55, total_points: 108, form: '6.5', selected_by_percent: '21.6', status: 'a' },
-      { id: 311, web_name: 'Semenyo', element_type: 3, team: 3, now_cost: 57, total_points: 104, form: '5.1', selected_by_percent: '13.9', status: 'a' },
-      // Forwards (4)
-      { id: 401, web_name: 'Haaland', element_type: 4, team: 13, now_cost: 148, total_points: 162, form: '6.1', selected_by_percent: '36.9', status: 'a' },
-      { id: 402, web_name: 'Isak', element_type: 4, team: 15, now_cost: 94, total_points: 168, form: '9.4', selected_by_percent: '56.2', status: 'a' },
-      { id: 403, web_name: 'Watkins', element_type: 4, team: 2, now_cost: 89, total_points: 131, form: '5.6', selected_by_percent: '21.4', status: 'a' },
-      { id: 404, web_name: 'Wood', element_type: 4, team: 16, now_cost: 70, total_points: 146, form: '7.3', selected_by_percent: '39.8', status: 'a' },
-      { id: 405, web_name: 'Cunha', element_type: 4, team: 20, now_cost: 71, total_points: 134, form: '6.2', selected_by_percent: '24.5', status: 'a' },
-      { id: 406, web_name: 'Jackson', element_type: 4, team: 6, now_cost: 81, total_points: 122, form: '4.7', selected_by_percent: '22.0', status: 'a' },
-      { id: 407, web_name: 'Wissa', element_type: 4, team: 4, now_cost: 63, total_points: 119, form: '6.0', selected_by_percent: '17.4', status: 'a' },
-      { id: 408, web_name: 'João Pedro', element_type: 4, team: 5, now_cost: 58, total_points: 94, form: '4.3', selected_by_percent: '19.5', status: 'a' },
-      { id: 409, web_name: 'Solanke', element_type: 4, team: 18, now_cost: 75, total_points: 106, form: '5.0', selected_by_percent: '12.8', status: 'a' }
-    ];
-
-    const CLUB_COLORS = {
-      ARS: ['#EF0107', '#FFFFFF'],
-      AVL: ['#670E36', '#95BFE5'],
-      BOU: ['#DA291C', '#FFFFFF'],
-      BRE: ['#E30613', '#FFFFFF'],
-      BHA: ['#0057B8', '#FFFFFF'],
-      CHE: ['#034694', '#FFFFFF'],
-      CRY: ['#1B458F', '#FFFFFF'],
-      EVE: ['#003399', '#FFFFFF'],
-      FUL: ['#F8FAFC', '#0F172A'],
-      IPS: ['#3A64A3', '#FFFFFF'],
-      LEI: ['#003090', '#FDBE11'],
-      LIV: ['#C8102E', '#FFFFFF'],
-      MCI: ['#6CABDD', '#1C2C5B'],
-      MUN: ['#DA291C', '#FFFFFF'],
-      NEW: ['#1E293B', '#FFFFFF'],
-      NFO: ['#DD0000', '#FFFFFF'],
-      SOU: ['#D71920', '#FFFFFF'],
-      TOT: ['#132257', '#FFFFFF'],
-      WHU: ['#7A263A', '#1BB1E7'],
-      WOL: ['#FDB913', '#1E293B'],
-    };
-
-    // ==========================================
-    // 2. APPLICATION STATE
-    // ==========================================
     let allPlayers = [];
     let allTeams = [];
     let allEvents = [];
@@ -545,67 +429,149 @@
     let bank = 1000;
     let freeTransfers = 1;
     let activeChip = 'none';
-    let selectedId = null;
     let captainId = null;
     let viceId = null;
+    let selectedId = null;
 
-    const $ = id => document.getElementById(id);
-    const formatMoney = tenths => `£${(tenths / 10).toFixed(1)}m`;
-    const posLabel = type => ({ 1: 'GK', 2: 'DEF', 3: 'MID', 4: 'FWD' }[type] || '?');
-    const posMax = type => ({ 1: 2, 2: 5, 3: 5, 4: 3 }[type] || 0);
+    // Multi-proxy cascade for FPL API requests
+    const PROXY_BUILDERS = [
+      {
+        name: 'local-api',
+        build: ep => `/api/${ep}`,
+        unwrap: data => data
+      },
+      {
+        name: 'codetabs',
+        build: ep => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent('https://fantasy.premierleague.com/api/' + ep)}`,
+        unwrap: data => data
+      },
+      {
+        name: 'allorigins',
+        build: ep => `https://api.allorigins.win/get?url=${encodeURIComponent('https://fantasy.premierleague.com/api/' + ep)}`,
+        unwrap: data => (data && data.contents ? JSON.parse(data.contents) : data)
+      },
+      {
+        name: 'corsproxy',
+        build: ep => `https://corsproxy.io/?${encodeURIComponent('https://fantasy.premierleague.com/api/' + ep)}`,
+        unwrap: data => data
+      }
+    ];
 
-    function getTeamId() {
-      const val = ($('teamIdInput')?.value || '').trim();
-      return val || '536128';
+    function showToast(msg, type = 'info') {
+      const box = $('toastBox');
+      if (!box) return;
+      const colors = {
+        success: 'bg-emerald-900 text-emerald-50 border-emerald-500',
+        error: 'bg-rose-900 text-rose-50 border-rose-500',
+        warn: 'bg-amber-900 text-amber-50 border-amber-500',
+        info: 'bg-pl-purple text-white border-purple-400'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border text-xs font-bold shadow-lg transition-all duration-300 ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
     }
 
-    function storageKey(gw) {
-      return `fpl-planner-v2-${getTeamId()}-gw-${gw}`;
+    // ==========================================
+    // 2. OFFLINE PREMIER LEAGUE FALLBACK DATA
+    // ==========================================
+    const FALLBACK_TEAMS = [
+      { id: 1, name: 'Arsenal', short_name: 'ARS' },
+      { id: 2, name: 'Aston Villa', short_name: 'AVL' },
+      { id: 3, name: 'Bournemouth', short_name: 'BOU' },
+      { id: 4, name: 'Brentford', short_name: 'BRE' },
+      { id: 5, name: 'Brighton', short_name: 'BHA' },
+      { id: 6, name: 'Chelsea', short_name: 'CHE' },
+      { id: 7, name: 'Crystal Palace', short_name: 'CRY' },
+      { id: 8, name: 'Everton', short_name: 'EVE' },
+      { id: 9, name: 'Fulham', short_name: 'FUL' },
+      { id: 10, name: 'Ipswich', short_name: 'IPS' },
+      { id: 11, name: 'Leicester', short_name: 'LEI' },
+      { id: 12, name: 'Liverpool', short_name: 'LIV' },
+      { id: 13, name: 'Man City', short_name: 'MCI' },
+      { id: 14, name: 'Man Utd', short_name: 'MUN' },
+      { id: 15, name: 'Newcastle', short_name: 'NEW' },
+      { id: 16, name: "Nott'm Forest", short_name: 'NFO' },
+      { id: 17, name: 'Southampton', short_name: 'SOU' },
+      { id: 18, name: 'Spurs', short_name: 'TOT' },
+      { id: 19, name: 'West Ham', short_name: 'WHU' },
+      { id: 20, name: 'Wolves', short_name: 'WOL' }
+    ];
+
+    const FALLBACK_PLAYERS = [
+      { id: 1, web_name: 'Raya', element_type: 1, team: 1, now_cost: 56, total_points: 112, form: '4.5', selected_by_percent: '29.4', status: 'a' },
+      { id: 2, web_name: 'Pickford', element_type: 1, team: 8, now_cost: 50, total_points: 108, form: '5.2', selected_by_percent: '18.1', status: 'a' },
+      { id: 3, web_name: 'Sels', element_type: 1, team: 16, now_cost: 50, total_points: 118, form: '5.5', selected_by_percent: '19.8', status: 'a' },
+      { id: 4, web_name: 'Flekken', element_type: 1, team: 4, now_cost: 45, total_points: 94, form: '3.8', selected_by_percent: '12.4', status: 'a' },
+      { id: 5, web_name: 'Fabianski', element_type: 1, team: 19, now_cost: 41, total_points: 45, form: '1.5', selected_by_percent: '16.0', status: 'a' },
+      { id: 6, web_name: 'Gabriel', element_type: 2, team: 1, now_cost: 64, total_points: 124, form: '5.8', selected_by_percent: '31.2', status: 'a' },
+      { id: 7, web_name: 'Saliba', element_type: 2, team: 1, now_cost: 63, total_points: 116, form: '5.0', selected_by_percent: '27.5', status: 'a' },
+      { id: 8, web_name: 'Alexander-Arnold', element_type: 2, team: 12, now_cost: 73, total_points: 132, form: '6.4', selected_by_percent: '33.0', status: 'a' },
+      { id: 9, web_name: 'Virgil', element_type: 2, team: 12, now_cost: 65, total_points: 121, form: '5.6', selected_by_percent: '24.8', status: 'a' },
+      { id: 10, web_name: 'Gvardiol', element_type: 2, team: 13, now_cost: 60, total_points: 110, form: '4.4', selected_by_percent: '22.1', status: 'a' },
+      { id: 11, web_name: 'Aina', element_type: 2, team: 16, now_cost: 53, total_points: 119, form: '5.9', selected_by_percent: '26.7', status: 'a' },
+      { id: 12, web_name: 'Hall', element_type: 2, team: 15, now_cost: 50, total_points: 105, form: '5.3', selected_by_percent: '21.3', status: 'a' },
+      { id: 13, web_name: 'Robinson', element_type: 2, team: 9, now_cost: 51, total_points: 107, form: '4.9', selected_by_percent: '23.4', status: 'a' },
+      { id: 14, web_name: 'Mykolenko', element_type: 2, team: 8, now_cost: 44, total_points: 88, form: '4.2', selected_by_percent: '11.2', status: 'a' },
+      { id: 15, web_name: 'Greaves', element_type: 2, team: 10, now_cost: 40, total_points: 52, form: '2.0', selected_by_percent: '14.5', status: 'a' },
+      { id: 16, web_name: 'M.Salah', element_type: 3, team: 12, now_cost: 137, total_points: 228, form: '9.6', selected_by_percent: '68.5', status: 'a' },
+      { id: 17, web_name: 'Palmer', element_type: 3, team: 6, now_cost: 113, total_points: 189, form: '7.4', selected_by_percent: '61.2', status: 'a' },
+      { id: 18, web_name: 'Saka', element_type: 3, team: 1, now_cost: 104, total_points: 156, form: '4.0', selected_by_percent: '28.9', status: 'd', news: 'Hamstring doubt' },
+      { id: 19, web_name: 'Mbeumo', element_type: 3, team: 4, now_cost: 79, total_points: 158, form: '6.8', selected_by_percent: '36.4', status: 'a' },
+      { id: 20, web_name: 'Gordon', element_type: 3, team: 15, now_cost: 76, total_points: 138, form: '6.5', selected_by_percent: '25.1', status: 'a' },
+      { id: 21, web_name: 'B.Fernandes', element_type: 3, team: 14, now_cost: 84, total_points: 129, form: '5.4', selected_by_percent: '17.6', status: 'a' },
+      { id: 22, web_name: 'Foden', element_type: 3, team: 13, now_cost: 93, total_points: 124, form: '6.7', selected_by_percent: '15.8', status: 'a' },
+      { id: 23, web_name: 'Rogers', element_type: 3, team: 2, now_cost: 56, total_points: 114, form: '5.1', selected_by_percent: '24.9', status: 'a' },
+      { id: 24, web_name: 'Amad', element_type: 3, team: 14, now_cost: 55, total_points: 109, form: '6.2', selected_by_percent: '22.0', status: 'a' },
+      { id: 25, web_name: 'Semenyo', element_type: 3, team: 3, now_cost: 57, total_points: 111, form: '5.5', selected_by_percent: '14.3', status: 'a' },
+      { id: 26, web_name: 'Isak', element_type: 4, team: 15, now_cost: 95, total_points: 174, form: '8.8', selected_by_percent: '54.2', status: 'a' },
+      { id: 27, web_name: 'Haaland', element_type: 4, team: 13, now_cost: 148, total_points: 168, form: '6.1', selected_by_percent: '34.7', status: 'a' },
+      { id: 28, web_name: 'Watkins', element_type: 4, team: 2, now_cost: 89, total_points: 134, form: '5.3', selected_by_percent: '21.5', status: 'a' },
+      { id: 29, web_name: 'Wood', element_type: 4, team: 16, now_cost: 70, total_points: 149, form: '6.9', selected_by_percent: '35.8', status: 'a' },
+      { id: 30, web_name: 'Jackson', element_type: 4, team: 6, now_cost: 80, total_points: 122, form: '4.6', selected_by_percent: '19.4', status: 'a' },
+      { id: 31, web_name: 'Cunha', element_type: 4, team: 20, now_cost: 69, total_points: 131, form: '5.7', selected_by_percent: '20.1', status: 'a' },
+      { id: 32, web_name: 'Joao Pedro', element_type: 4, team: 5, now_cost: 57, total_points: 98, form: '4.3', selected_by_percent: '17.2', status: 'a' }
+    ];
+
+    function buildFallbackFixtures(teams) {
+      const fixtures = [];
+      const n = teams.length;
+      if (n < 2) return fixtures;
+      for (let gw = 1; gw <= 38; gw++) {
+        for (let i = 0; i < n / 2; i++) {
+          const homeIdx = (gw + i) % n;
+          const awayIdx = (gw + n - 1 - i) % n;
+          const hTeam = teams[homeIdx];
+          const aTeam = teams[awayIdx];
+          const strongTeams = new Set([1, 6, 12, 13, 15]);
+          fixtures.push({
+            event: gw,
+            team_h: hTeam.id,
+            team_a: aTeam.id,
+            team_h_difficulty: strongTeams.has(aTeam.id) ? 4 : 2,
+            team_a_difficulty: strongTeams.has(hTeam.id) ? 4 : 3
+          });
+        }
+      }
+      return fixtures;
     }
 
-    function getClub(teamId) {
-      return allTeams.find(t => t.id === teamId) || { short_name: 'PL', name: 'Premier League' };
-    }
-
+    // ==========================================
+    // 3. DATA LOOKUPS & FIXTURE HELPERS
+    // ==========================================
     function getLivePlayer(id) {
       return allPlayers.find(p => p.id === id);
     }
 
-    // Generate deterministic fallback fixtures across all 38 Gameweeks when offline
-    function buildFallbackFixtures(teamsList) {
-      const generated = [];
-      const ids = teamsList.map(t => t.id);
-      const n = ids.length;
-      if (n < 2) return generated;
-
-      // Standard circle-method round-robin schedule
-      const arr = [...ids];
-      for (let gw = 1; gw <= 38; gw++) {
-        const roundIdx = (gw - 1) % (n - 1);
-        const isSecondHalf = gw > (n - 1);
-        const rotated = [arr[0], ...arr.slice(1 + roundIdx), ...arr.slice(1, 1 + roundIdx)];
-        for (let i = 0; i < n / 2; i++) {
-          const t1 = rotated[i];
-          const t2 = rotated[n - 1 - i];
-          const home = isSecondHalf ? t2 : t1;
-          const away = isSecondHalf ? t1 : t2;
-          const homeDiff = ((home + gw) % 4) + 2; // 2..5
-          const awayDiff = ((away + gw + 1) % 4) + 2; // 2..5
-          generated.push({
-            event: gw,
-            team_h: home,
-            team_a: away,
-            team_h_difficulty: homeDiff,
-            team_a_difficulty: awayDiff
-          });
-        }
-      }
-      return generated;
+    function getClub(teamId) {
+      return allTeams.find(t => t.id === teamId) || { id: teamId, name: 'Club', short_name: 'CLB' };
     }
 
-    // Get opponent badge(s) for a team in a specific Gameweek
-    function getOpponentFixtures(teamId, gw = currentGw) {
-      if (!teamId || !allFixtures.length) return [];
+    function getOpponentFixtures(teamId, gw) {
       const matches = allFixtures.filter(f => f.event === gw && (f.team_h === teamId || f.team_a === teamId));
       if (!matches.length) {
         return [{ label: 'BGW', fdr: 0 }];
@@ -622,50 +588,36 @@
       });
     }
 
-    // Official FPL Fixture Difficulty Rating (FDR) color styles
-    function getFdrBadgeStyle(fdr) {
-      switch (fdr) {
-        case 1:
-        case 2:
-          return 'background:#01fc7a;color:#37003c;'; // Easy (PL Bright Green)
-        case 3:
-          return 'background:#e7e7e7;color:#1e293b;'; // Moderate (Neutral Gray)
-        case 4:
-          return 'background:#ff1751;color:#ffffff;'; // Tough (PL Crimson)
-        case 5:
-          return 'background:#80072d;color:#ffffff;'; // Very Tough (Dark Maroon)
-        default:
-          return 'background:#334155;color:#cbd5e1;'; // Blank GW
-      }
+    function getFdrBadgeClass(fdr) {
+      if (fdr === 0) return 'bg-slate-600 text-slate-200';
+      if (fdr <= 2) return 'bg-emerald-500 text-slate-950';
+      if (fdr === 3) return 'bg-slate-200 text-slate-800';
+      if (fdr === 4) return 'bg-rose-500 text-white';
+      return 'bg-rose-900 text-white';
     }
 
     // ==========================================
-    // 3. TOAST NOTIFICATIONS (NO ALERT / CONFIRM)
+    // 4. SQUAD VALIDATION, SLOTS & TRANSFERS
     // ==========================================
-    function showToast(msg, type = 'info') {
-      const box = $('toastBox');
-      const colors = {
-        info: 'bg-slate-900 text-white border-slate-700',
-        success: 'bg-emerald-900 text-emerald-50 border-emerald-700',
-        warn: 'bg-amber-900 text-amber-50 border-amber-700',
-        error: 'bg-rose-900 text-rose-50 border-rose-700'
-      };
-      const el = document.createElement('div');
-      el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-lg text-xs sm:text-sm font-semibold transition-all duration-300 ${colors[type] || colors.info}`;
-      el.textContent = msg;
-      box.appendChild(el);
-      setTimeout(() => {
-        el.style.opacity = '0';
-        el.style.transform = 'translateY(8px)';
-        setTimeout(() => el.remove(), 300);
-      }, 3600);
+    function normalizeSquadSlots() {
+      const starters = squad.filter(p => p.slot < 11).sort((a, b) => a.slot - b.slot);
+      const bench = squad.filter(p => p.slot >= 11).sort((a, b) => a.slot - b.slot);
+
+      const gk = starters.filter(p => p.element_type === 1);
+      const def = starters.filter(p => p.element_type === 2);
+      const mid = starters.filter(p => p.element_type === 3);
+      const fwd = starters.filter(p => p.element_type === 4);
+
+      const orderedStarters = [...gk, ...def, ...mid, ...fwd];
+      orderedStarters.forEach((p, idx) => { p.slot = idx; });
+
+      const benchGk = bench.filter(p => p.element_type === 1);
+      const benchOutfield = bench.filter(p => p.element_type !== 1);
+      [...benchGk, ...benchOutfield].forEach((p, idx) => { p.slot = 11 + idx; });
     }
 
-    // ==========================================
-    // 4. FORMATION & SUBSTITUTION ENGINE
-    // ==========================================
-    function isValidFormation(startersList) {
-      if (startersList.length !== 11) return false;
+    function isValidStartingFormation(startersList) {
+      if (startersList.length !== 11) return true;
       const gk = startersList.filter(p => p.element_type === 1).length;
       const def = startersList.filter(p => p.element_type === 2).length;
       const mid = startersList.filter(p => p.element_type === 3).length;
@@ -673,76 +625,173 @@
       return gk === 1 && def >= 3 && def <= 5 && mid >= 2 && mid <= 5 && fwd >= 1 && fwd <= 3;
     }
 
-    function normalizeSlots() {
-      const starters = squad.filter(p => p.slot < 11).sort((a, b) => a.slot - b.slot);
-      const bench = squad.filter(p => p.slot >= 11).sort((a, b) => a.slot - b.slot);
-      starters.forEach((p, idx) => { p.slot = idx; });
-      bench.forEach((p, idx) => { p.slot = 11 + idx; });
+    function handleSlotInteraction(clickedId) {
+      if (!selectedId) {
+        selectedId = clickedId;
+        renderPitchAndBench();
+        return;
+      }
+      if (selectedId === clickedId) {
+        selectedId = null;
+        renderPitchAndBench();
+        return;
+      }
+
+      const pA = squad.find(p => p.id === selectedId);
+      const pB = squad.find(p => p.id === clickedId);
+      if (!pA || !pB) {
+        selectedId = clickedId;
+        renderPitchAndBench();
+        return;
+      }
+
+      const isAStarter = pA.slot < 11;
+      const isBStarter = pB.slot < 11;
+
+      if (isAStarter !== isBStarter) {
+        const tempSlotA = pA.slot;
+        pA.slot = pB.slot;
+        pB.slot = tempSlotA;
+
+        const proposedStarters = squad.filter(p => p.slot < 11);
+        if (!isValidStartingFormation(proposedStarters)) {
+          pB.slot = pA.slot;
+          pA.slot = tempSlotA;
+          showToast('Invalid formation! Must keep 1 GK, 3-5 DEF, 2-5 MID, 1-3 FWD.', 'warn');
+          selectedId = null;
+          renderPitchAndBench();
+          return;
+        }
+        normalizeSquadSlots();
+        showToast(`Substituted ${pA.web_name} ↔ ${pB.web_name}`, 'success');
+      } else if (!isAStarter && !isBStarter) {
+        if (pA.element_type === 1 || pB.element_type === 1) {
+          showToast('Bench Goalkeeper stays in the first bench slot.', 'info');
+        } else {
+          const tempSlot = pA.slot;
+          pA.slot = pB.slot;
+          pB.slot = tempSlot;
+          showToast('Updated bench priority order.', 'success');
+        }
+      } else {
+        showToast('Select a bench player to substitute with a starter.', 'info');
+      }
+
+      selectedId = null;
+      renderPitchAndBench();
     }
 
-    function swapPlayers(idA, idB) {
-      const pA = squad.find(p => p.id === idA);
-      const pB = squad.find(p => p.id === idB);
-      if (!pA || !pB || pA.id === pB.id) return false;
-
-      const slotA = pA.slot;
-      const slotB = pB.slot;
-
-      const oneStarterOneBench = (slotA < 11 && slotB >= 11) || (slotB < 11 && slotA >= 11);
-      if (oneStarterOneBench) {
-        const testSquad = squad.map(p => {
-          if (p.id === idA) return { ...p, slot: slotB };
-          if (p.id === idB) return { ...p, slot: slotA };
-          return p;
-        });
-        const testStarters = testSquad.filter(p => p.slot < 11);
-        if (testStarters.length === 11 && !isValidFormation(testStarters)) {
-          showToast('Invalid formation! Must keep 1 GK, at least 3 DEF, 2 MID, and 1 FWD.', 'warn');
-          return false;
-        }
+    function addPlayerToSquad(playerObj) {
+      if (squad.some(p => p.id === playerObj.id)) {
+        removePlayerFromSquad(playerObj.id);
+        return;
+      }
+      if (squad.length >= 15) {
+        showToast('Squad already has 15 players. Remove a player first.', 'warn');
+        return;
       }
 
-      pA.slot = slotB;
-      pB.slot = slotA;
-      normalizeSlots();
-      showToast(`Swapped ${pA.web_name || getLivePlayer(pA.id)?.web_name} ↔ ${pB.web_name || getLivePlayer(pB.id)?.web_name}`, 'success');
-      return true;
+      const posLimits = { 1: 2, 2: 5, 3: 5, 4: 3 };
+      const currentPosCount = squad.filter(p => p.element_type === playerObj.element_type).length;
+      if (currentPosCount >= posLimits[playerObj.element_type]) {
+        showToast(`Maximum ${posLimits[playerObj.element_type]} ${posLabel(playerObj.element_type)}s allowed.`, 'warn');
+        return;
+      }
+
+      const currentClubCount = squad.filter(p => (getLivePlayer(p.id)?.team || p.team) === playerObj.team).length;
+      if (currentClubCount >= 3) {
+        showToast(`Maximum 3 players from ${getClub(playerObj.team).name}.`, 'warn');
+        return;
+      }
+
+      if (playerObj.now_cost > bank) {
+        showToast(`Insufficient funds! Need ${formatMoney(playerObj.now_cost - bank)} more.`, 'error');
+        return;
+      }
+
+      const starters = squad.filter(p => p.slot < 11);
+      const maxStarterLimits = { 1: 1, 2: 5, 3: 5, 4: 3 };
+      const starterPosCount = starters.filter(p => p.element_type === playerObj.element_type).length;
+      const canStart = starters.length < 11 && starterPosCount < maxStarterLimits[playerObj.element_type];
+
+      const newSlot = canStart ? starters.length : Math.max(11, squad.length);
+      bank -= playerObj.now_cost;
+      squad.push({
+        id: playerObj.id,
+        web_name: playerObj.web_name,
+        element_type: playerObj.element_type,
+        team: playerObj.team,
+        slot: newSlot,
+        price: playerObj.now_cost,
+        selling_price: playerObj.now_cost
+      });
+
+      if (!captainId && canStart) captainId = playerObj.id;
+      else if (!viceId && canStart && playerObj.id !== captainId) viceId = playerObj.id;
+
+      normalizeSquadSlots();
+      renderAll();
+      showToast(`Signed ${playerObj.web_name} (${formatMoney(playerObj.now_cost)})`, 'success');
     }
 
-    function findBestAvailableSlot(elementType) {
-      const usedSlots = new Set(squad.map(p => p.slot));
-      const currentStarters = squad.filter(p => p.slot < 11);
+    function removePlayerFromSquad(playerId) {
+      const idx = squad.findIndex(p => p.id === playerId);
+      if (idx === -1) return;
+      const removed = squad[idx];
+      const live = getLivePlayer(playerId);
+      const refund = removed.selling_price ?? removed.price ?? live?.now_cost ?? 0;
 
-      if (currentStarters.length < 11) {
-        const gkCount = currentStarters.filter(p => p.element_type === 1).length;
-        const defCount = currentStarters.filter(p => p.element_type === 2).length;
-        const midCount = currentStarters.filter(p => p.element_type === 3).length;
-        const fwdCount = currentStarters.filter(p => p.element_type === 4).length;
+      bank += refund;
+      squad.splice(idx, 1);
 
-        let canStart = false;
-        if (elementType === 1 && gkCount < 1) canStart = true;
-        if (elementType === 2 && defCount < 5) canStart = true;
-        if (elementType === 3 && midCount < 5) canStart = true;
-        if (elementType === 4 && fwdCount < 3) canStart = true;
+      if (captainId === playerId) captainId = null;
+      if (viceId === playerId) viceId = null;
+      if (selectedId === playerId) selectedId = null;
 
-        if (canStart) {
-          for (let s = 0; s < 11; s++) {
-            if (!usedSlots.has(s)) return s;
-          }
-        }
+      normalizeSquadSlots();
+      renderAll();
+      showToast(`Sold ${removed.web_name} (+${formatMoney(refund)})`, 'info');
+    }
+
+    function applyAiTransfer(outId, inId) {
+      const outIdx = squad.findIndex(p => p.id === outId);
+      const inLive = getLivePlayer(inId);
+      if (outIdx === -1 || !inLive) {
+        showToast('Could not apply transfer—player not found in current squad.', 'error');
+        return;
       }
 
-      for (let s = 11; s < 15; s++) {
-        if (!usedSlots.has(s)) return s;
+      const outPlayer = squad[outIdx];
+      const refund = outPlayer.selling_price ?? outPlayer.price ?? getLivePlayer(outId)?.now_cost ?? 0;
+      if (bank + refund < inLive.now_cost) {
+        showToast('Not enough budget in the bank for this move.', 'error');
+        return;
       }
-      for (let s = 0; s < 15; s++) {
-        if (!usedSlots.has(s)) return s;
-      }
-      return squad.length;
+
+      const preservedSlot = outPlayer.slot;
+      const wasCaptain = captainId === outId;
+      const wasVice = viceId === outId;
+
+      bank = bank + refund - inLive.now_cost;
+      squad[outIdx] = {
+        id: inLive.id,
+        web_name: inLive.web_name,
+        element_type: inLive.element_type,
+        team: inLive.team,
+        slot: preservedSlot,
+        price: inLive.now_cost,
+        selling_price: inLive.now_cost
+      };
+
+      if (wasCaptain) captainId = inLive.id;
+      if (wasVice) viceId = inLive.id;
+
+      renderAll();
+      showToast(`Transferred ${outPlayer.web_name} → ${inLive.web_name}!`, 'success');
     }
 
     // ==========================================
-    // 5. RENDERING: PITCH, BENCH & STATS
+    // 5. PITCH, BENCH & METRICS RENDERING
     // ==========================================
     function renderAll() {
       renderPitchAndBench();
@@ -751,373 +800,260 @@
 
     function renderPitchAndBench() {
       const pitchRows = $('pitchRows');
-      const benchContainer = $('bench');
-      pitchRows.innerHTML = '';
-      benchContainer.innerHTML = '';
+      const benchBox = $('bench');
+      if (!pitchRows || !benchBox) return;
+
+      const aiGwEl = $('aiGwLabel');
+      if (aiGwEl) aiGwEl.textContent = String(currentGw);
 
       const starters = squad.filter(p => p.slot < 11);
       const bench = squad.filter(p => p.slot >= 11).sort((a, b) => a.slot - b.slot);
 
-      [1, 2, 3, 4].forEach(posType => {
-        const rowPlayers = starters.filter(p => p.element_type === posType);
-        const rowDiv = document.createElement('div');
-        rowDiv.className = 'flex justify-evenly items-center gap-1 sm:gap-2 flex-wrap px-1';
-
-        if (rowPlayers.length === 0) {
-          const emptyHint = document.createElement('div');
-          emptyHint.className = 'text-[11px] font-bold uppercase tracking-wider text-emerald-100/60 bg-black/15 px-3 py-1.5 rounded-full border border-white/15';
-          emptyHint.textContent = `No ${posLabel(posType)} in Starting XI`;
-          rowDiv.appendChild(emptyHint);
-        } else {
-          rowPlayers.forEach(p => rowDiv.appendChild(createPlayerCard(p, false)));
-        }
-
-        pitchRows.appendChild(rowDiv);
-      });
-
-      for (let i = 0; i < 4; i++) {
-        const bp = bench[i];
-        if (bp) {
-          benchContainer.appendChild(createPlayerCard(bp, true));
-        } else {
-          const placeholder = document.createElement('div');
-          placeholder.className = 'rounded-xl border-2 border-dashed border-slate-300 bg-white/60 p-3 flex flex-col items-center justify-center text-center min-h-[104px]';
-          placeholder.innerHTML = `<span class="text-[10px] font-extrabold text-slate-400 uppercase">${i === 0 ? 'GK Sub' : 'Bench ' + i}</span><span class="text-[11px] text-slate-400 mt-1">Empty</span>`;
-          benchContainer.appendChild(placeholder);
-        }
-      }
-
-      updateStatsSummary(starters);
-      const aiGwSpan = $('aiGwLabel');
-      if (aiGwSpan) aiGwSpan.textContent = String(currentGw);
-    }
-
-    function updateStatsSummary(starters) {
-      const def = starters.filter(p => p.element_type === 2).length;
-      const mid = starters.filter(p => p.element_type === 3).length;
-      const fwd = starters.filter(p => p.element_type === 4).length;
-
-      $('statFormation').textContent = starters.length === 11 ? `${def}-${mid}-${fwd}` : `${starters.length}/11 XI`;
-      $('statCount').textContent = `${squad.length} / 15`;
-
-      const totalVal = squad.reduce((sum, p) => {
-        const live = getLivePlayer(p.id);
-        return sum + (live?.now_cost ?? p.price ?? 0);
-      }, 0);
+      // Update Top Stats
+      const totalVal = squad.reduce((sum, p) => sum + (getLivePlayer(p.id)?.now_cost ?? p.price ?? 0), 0);
       $('statValue').textContent = formatMoney(totalVal);
       $('statBank').textContent = formatMoney(bank);
       $('statBank').className = `text-xl sm:text-2xl font-black mt-0.5 block ${bank < 0 ? 'text-rose-600' : 'text-emerald-600'}`;
+      $('statCount').textContent = `${squad.length} / 15`;
 
-      if (baselineSquadIds.length === 15 && squad.length === 15) {
-        const baseSet = new Set(baselineSquadIds);
-        const transfersMade = squad.filter(p => !baseSet.has(p.id)).length;
+      const defCount = starters.filter(p => p.element_type === 2).length;
+      const midCount = starters.filter(p => p.element_type === 3).length;
+      const fwdCount = starters.filter(p => p.element_type === 4).length;
+      $('statFormation').textContent = starters.length === 11 ? `${defCount}-${midCount}-${fwdCount}` : 'Incomplete';
+
+      // Calculate transfers & point hits
+      if (baselineSquadIds.length > 0 && squad.length > 0) {
+        const baselineSet = new Set(baselineSquadIds);
+        const transfersMade = squad.filter(p => !baselineSet.has(p.id)).length;
         const unlimited = activeChip === 'wildcard' || activeChip === 'freehit';
-        const extraTransfers = unlimited ? 0 : Math.max(0, transfersMade - freeTransfers);
-        const hitPts = extraTransfers * 4;
-        $('statTransfers').textContent = unlimited
-          ? `${transfersMade} (Chip Active)`
-          : `${transfersMade} (${hitPts > 0 ? '-' + hitPts + ' pts' : '0 pts'})`;
+        const hitPts = unlimited ? 0 : Math.max(0, transfersMade - freeTransfers) * 4;
+        $('statTransfers').textContent = hitPts > 0
+          ? `${transfersMade} (-${hitPts} pts)`
+          : `${transfersMade} (0 pts)`;
         $('statTransfers').className = `text-xl sm:text-2xl font-black mt-0.5 block ${hitPts > 0 ? 'text-rose-600' : 'text-slate-900'}`;
       } else {
-        $('statTransfers').textContent = activeChip === 'wildcard' || activeChip === 'freehit' ? 'Unlimited (Chip)' : `${freeTransfers} FT Avail.`;
+        $('statTransfers').textContent = '0 (0 pts)';
         $('statTransfers').className = 'text-xl sm:text-2xl font-black text-slate-900 mt-0.5 block';
       }
 
+      // Captain / Vice button state
       $('captainBtn').disabled = !selectedId;
       $('viceBtn').disabled = !selectedId || selectedId === captainId;
+
+      // Render 4 Pitch Lines
+      pitchRows.innerHTML = '';
+      [1, 2, 3, 4].forEach(posType => {
+        const linePlayers = starters.filter(p => p.element_type === posType);
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-center gap-1.5 sm:gap-3 flex-wrap min-h-[96px]';
+
+        if (linePlayers.length === 0) {
+          const emptyHint = document.createElement('div');
+          emptyHint.className = 'px-3 py-1.5 rounded-full bg-black/25 text-white/75 text-[11px] font-bold border border-white/15';
+          emptyHint.textContent = `No ${posLabel(posType)} in Starting XI`;
+          row.appendChild(emptyHint);
+        } else {
+          linePlayers.forEach(p => row.appendChild(createPlayerCard(p, false)));
+        }
+        pitchRows.appendChild(row);
+      });
+
+      // Render Bench Slots
+      benchBox.innerHTML = '';
+      if (bench.length === 0) {
+        benchBox.innerHTML = `<div class="col-span-4 text-center py-3 text-xs text-slate-400 font-medium">Bench slots will appear once you add more than 11 players.</div>`;
+      } else {
+        bench.forEach((p, idx) => {
+          const wrapper = document.createElement('div');
+          wrapper.className = 'flex flex-col items-center';
+          const tag = document.createElement('span');
+          tag.className = 'text-[10px] font-extrabold uppercase text-slate-400 mb-1';
+          tag.textContent = idx === 0 && p.element_type === 1 ? 'GKP' : `${idx + 1}. ${posLabel(p.element_type)}`;
+          wrapper.appendChild(tag);
+          wrapper.appendChild(createPlayerCard(p, true));
+          benchBox.appendChild(wrapper);
+        });
+      }
     }
 
-    function createPlayerCard(p, isBench) {
-      const live = getLivePlayer(p.id);
-      const name = p.web_name || live?.web_name || 'Player';
-      const clubObj = getClub(live?.team || p.team);
-      const clubShort = clubObj.short_name;
-      const [shirtBg, shirtTxt] = CLUB_COLORS[clubShort] || ['#37003c', '#ffffff'];
-      const displayPrice = live?.now_cost ?? p.price ?? 0;
-      const isSelected = selectedId === p.id;
-      const isCap = captainId === p.id;
-      const isVice = viceId === p.id;
-      const statusFlag = live?.status && live.status !== 'a';
-      const fixtures = getOpponentFixtures(live?.team || p.team, currentGw);
+    function createPlayerCard(pObj, isBench) {
+      const live = getLivePlayer(pObj.id) || {};
+      const name = pObj.web_name || live.web_name || 'Player';
+      const teamId = live.team || pObj.team;
+      const clubShort = getClub(teamId).short_name;
+      const price = live.now_cost ?? pObj.price ?? 0;
+      const isSelected = selectedId === pObj.id;
+      const isCap = captainId === pObj.id;
+      const isVice = viceId === pObj.id;
+      const hasFlag = live.status && live.status !== 'a';
+      const fixtures = getOpponentFixtures(teamId, currentGw);
 
       const card = document.createElement('div');
-      card.className = `group relative flex flex-col items-center w-[76px] sm:w-[92px] cursor-pointer rounded-xl p-1 transition ${
+      card.className = `group relative w-[74px] sm:w-[88px] rounded-xl p-1.5 text-center cursor-pointer transition-all select-none ${
         isSelected
-          ? 'ring-2 ring-pl-green bg-white/25 scale-105 shadow-lg'
+          ? 'ring-3 ring-pl-green bg-pl-purple text-white scale-105 shadow-lg z-20'
           : isBench
-            ? 'hover:bg-slate-200/70'
-            : 'hover:bg-white/10'
+            ? 'bg-white border border-slate-200 hover:border-pl-purple text-slate-900 shadow-2xs'
+            : 'bg-slate-950/75 hover:bg-slate-950/90 backdrop-blur-xs border border-white/20 text-white shadow-md'
       }`;
 
-      const badgeHtml = isCap
-        ? `<span class="absolute -top-1.5 -left-1.5 w-5 h-5 rounded-full bg-pl-purple text-pl-green border border-pl-green font-black text-[10px] flex items-center justify-center shadow">C</span>`
-        : isVice
-          ? `<span class="absolute -top-1.5 -left-1.5 w-5 h-5 rounded-full bg-slate-800 text-white border border-white font-black text-[10px] flex items-center justify-center shadow">V</span>`
-          : '';
-
-      const injuryDot = statusFlag
-        ? `<span title="Flagged / Doubtful" class="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-amber-400 border border-slate-900 text-[9px] font-black text-slate-950 flex items-center justify-center">!</span>`
-        : '';
-
-      const fixturePillsHtml = fixtures.map(fx =>
-        `<span style="${getFdrBadgeStyle(fx.fdr)}" class="px-1 py-[1px] rounded text-[9px] font-extrabold leading-tight tracking-tight shadow-2xs">${fx.label}</span>`
-      ).join('');
-
-      card.innerHTML = `
-        <div class="relative mb-1">
-          ${badgeHtml}
-          ${injuryDot}
-          <div
-            style="background:${shirtBg};color:${shirtTxt};"
-            class="w-10 h-9 sm:w-11 sm:h-10 rounded-t-xl rounded-b-md border border-black/20 shadow-md flex flex-col items-center justify-center font-black text-[10px] sm:text-xs tracking-tight"
-          >
-            <span>${clubShort}</span>
-            <span class="text-[8px] opacity-80 leading-none">${posLabel(p.element_type)}</span>
-          </div>
-        </div>
-        <div class="w-full bg-white text-slate-900 rounded-t-md px-1 py-0.5 text-center shadow-xs truncate text-[10px] sm:text-[11px] font-extrabold leading-tight" title="${name}">
-          ${name}
-        </div>
-        <div class="w-full bg-pl-purpleDark text-white px-1 py-0.5 text-center text-[9px] sm:text-[10px] font-bold leading-tight">
-          ${formatMoney(displayPrice)}
-        </div>
-        <div class="w-full bg-slate-900/95 rounded-b-md px-0.5 py-0.5 flex flex-wrap items-center justify-center gap-0.5 shadow-xs">
-          ${fixturePillsHtml}
-        </div>
-        <button
-          type="button"
-          title="Remove player"
-          class="remove-btn mt-1 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 bg-rose-600 hover:bg-rose-500 text-white text-[9px] font-bold px-2 py-0.5 rounded-md shadow transition"
-        >
-          Remove
-        </button>
-      `;
-
-      card.onclick = () => {
-        if (selectedId && selectedId !== p.id) {
-          const swapped = swapPlayers(selectedId, p.id);
-          selectedId = swapped ? null : p.id;
-        } else {
-          selectedId = selectedId === p.id ? null : p.id;
-        }
-        renderPitchAndBench();
+      // Remove button on hover
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.title = `Remove ${name}`;
+      removeBtn.className = 'absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black flex items-center justify-center shadow opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition';
+      removeBtn.textContent = '✕';
+      removeBtn.onclick = e => {
+        e.stopPropagation();
+        removePlayerFromSquad(pObj.id);
       };
+      card.appendChild(removeBtn);
 
-      card.querySelector('.remove-btn').onclick = ev => {
-        ev.stopPropagation();
-        removePlayer(p.id);
-      };
+      // Captain / Vice / Injury Badge
+      if (isCap || isVice) {
+        const arm = document.createElement('span');
+        arm.className = `absolute -top-1.5 -left-1.5 w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center shadow ${
+          isCap ? 'bg-pl-green text-pl-purple' : 'bg-pl-cyan text-pl-purple'
+        }`;
+        arm.textContent = isCap ? 'C' : 'V';
+        card.appendChild(arm);
+      } else if (hasFlag) {
+        const flag = document.createElement('span');
+        flag.title = live.news || 'Fitness doubt';
+        flag.className = 'absolute -top-1.5 -left-1.5 w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black flex items-center justify-center shadow';
+        flag.textContent = '!';
+        card.appendChild(flag);
+      }
 
+      // Jersey / Club Badge
+      const jersey = document.createElement('div');
+      jersey.className = `mx-auto w-9 h-7 rounded-t-lg rounded-b-sm flex items-center justify-center text-[10px] font-black tracking-tight mb-1 shadow-inner ${
+        pObj.element_type === 1
+          ? 'bg-amber-400 text-slate-950'
+          : 'bg-gradient-to-b from-purple-500 to-pl-purple text-white border border-white/25'
+      }`;
+      jersey.textContent = clubShort;
+      card.appendChild(jersey);
+
+      // Player Name
+      const nameEl = document.createElement('div');
+      nameEl.className = `text-[11px] font-extrabold truncate px-1 py-0.5 rounded ${
+        isBench && !isSelected ? 'bg-slate-100 text-slate-900' : 'bg-white text-slate-900'
+      }`;
+      nameEl.title = name;
+      nameEl.textContent = name;
+      card.appendChild(nameEl);
+
+      // Opponent Fixture Pill(s)
+      const oppWrap = document.createElement('div');
+      oppWrap.className = 'mt-1 flex items-center justify-center gap-0.5 flex-wrap';
+      fixtures.forEach(fx => {
+        const pill = document.createElement('span');
+        pill.className = `text-[9px] font-extrabold px-1.5 py-0.2 rounded ${getFdrBadgeClass(fx.fdr)}`;
+        pill.textContent = fx.label;
+        oppWrap.appendChild(pill);
+      });
+      card.appendChild(oppWrap);
+
+      // Price & Points Subline
+      const meta = document.createElement('div');
+      meta.className = `text-[9px] font-semibold mt-0.5 ${isBench && !isSelected ? 'text-slate-500' : 'text-emerald-200'}`;
+      meta.textContent = `${formatMoney(price)} · ${live.total_points ?? 0}pt`;
+      card.appendChild(meta);
+
+      card.onclick = () => handleSlotInteraction(pObj.id);
       return card;
     }
 
-    function removePlayer(id) {
-      const idx = squad.findIndex(p => p.id === id);
-      if (idx < 0) return;
-      const removed = squad[idx];
-      const live = getLivePlayer(id);
-      const refund = removed.selling_price ?? removed.price ?? live?.now_cost ?? 0;
-
-      bank += refund;
-      squad.splice(idx, 1);
-
-      if (captainId === id) captainId = null;
-      if (viceId === id) viceId = null;
-      if (selectedId === id) selectedId = null;
-
-      showToast(`Sold ${removed.web_name || live?.web_name} (+${formatMoney(refund)})`, 'info');
-      renderAll();
-    }
-
     // ==========================================
-    // 6. RENDERING: PLAYER EXPLORER
+    // 6A. PLAYER EXPLORER RENDERING
     // ==========================================
     function renderPlayerExplorer() {
       const listEl = $('playerList');
-      const query = $('searchInput').value.trim().toLowerCase();
-      const posVal = $('posFilter').value;
-      const clubVal = $('clubFilter').value;
-      const maxPriceVal = parseInt($('maxPriceFilter').value, 10) || 999;
-      const sortVal = $('sortFilter').value;
+      if (!listEl) return;
 
-      let filtered = allPlayers.filter(p => {
-        if (posVal && String(p.element_type) !== posVal) return false;
-        if (clubVal && String(p.team) !== clubVal) return false;
-        if (p.now_cost > maxPriceVal) return false;
-        if (query) {
-          const clubName = getClub(p.team).name.toLowerCase();
-          const clubShort = getClub(p.team).short_name.toLowerCase();
-          const fullName = `${p.first_name || ''} ${p.second_name || ''} ${p.web_name}`.toLowerCase();
-          if (!fullName.includes(query) && !clubName.includes(query) && !clubShort.includes(query)) {
-            return false;
+      const query = ($('searchInput')?.value || '').trim().toLowerCase();
+      const posVal = $('posFilter')?.value || '';
+      const clubVal = $('clubFilter')?.value || '';
+      const maxPrice = parseInt($('maxPriceFilter')?.value || '999', 10);
+      const sortBy = $('sortFilter')?.value || 'points';
+
+      const filtered = allPlayers
+        .filter(p => {
+          if (posVal && String(p.element_type) !== posVal) return false;
+          if (clubVal && String(p.team) !== clubVal) return false;
+          if (p.now_cost > maxPrice) return false;
+          if (query) {
+            const fullText = `${p.web_name} ${p.first_name || ''} ${p.second_name || ''} ${getClub(p.team).name} ${getClub(p.team).short_name}`.toLowerCase();
+            if (!fullText.includes(query)) return false;
           }
-        }
-        return true;
-      });
-
-      filtered.sort((a, b) => {
-        if (sortVal === 'price_desc') return b.now_cost - a.now_cost;
-        if (sortVal === 'price_asc') return a.now_cost - b.now_cost;
-        if (sortVal === 'form') return parseFloat(b.form || 0) - parseFloat(a.form || 0);
-        if (sortVal === 'selected') return parseFloat(b.selected_by_percent || 0) - parseFloat(a.selected_by_percent || 0);
-        return (b.total_points || 0) - (a.total_points || 0);
-      });
+          return true;
+        })
+        .sort((a, b) => {
+          if (sortBy === 'price_desc') return b.now_cost - a.now_cost;
+          if (sortBy === 'price_asc') return a.now_cost - b.now_cost;
+          if (sortBy === 'form') return parseFloat(b.form || 0) - parseFloat(a.form || 0);
+          if (sortBy === 'selected') return parseFloat(b.selected_by_percent || 0) - parseFloat(a.selected_by_percent || 0);
+          return (b.total_points || 0) - (a.total_points || 0);
+        });
 
       $('playerResultCount').textContent = `${filtered.length} players`;
       listEl.innerHTML = '';
 
       if (filtered.length === 0) {
-        listEl.innerHTML = `<div class="py-10 text-center text-xs text-slate-400 font-semibold">No players match your current filters.</div>`;
+        listEl.innerHTML = `<div class="py-8 text-center text-xs text-slate-400 font-semibold">No players match your current filters.</div>`;
         return;
       }
 
-      filtered.slice(0, 150).forEach(p => {
+      filtered.slice(0, 120).forEach(p => {
         const inSquad = squad.some(x => x.id === p.id);
-        const clubObj = getClub(p.team);
         const fixtures = getOpponentFixtures(p.team, currentGw);
-        const fixtureBadgeHtml = fixtures.map(fx =>
-          `<span style="${getFdrBadgeStyle(fx.fdr)}" class="px-1.5 py-0.5 rounded text-[10px] font-extrabold">${fx.label}</span>`
-        ).join(' ');
+        const fxHtml = fixtures
+          .map(fx => `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded ${getFdrBadgeClass(fx.fdr)}">${fx.label}</span>`)
+          .join(' ');
 
         const row = document.createElement('div');
         row.className = 'py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50 px-1.5 rounded-xl transition';
         row.innerHTML = `
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="text-[10px] font-black px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">${posLabel(p.element_type)}</span>
               <span class="font-extrabold text-sm text-slate-900 truncate">${p.web_name}</span>
-              <span class="text-xs font-bold text-slate-400">${clubObj.short_name}</span>
-              ${fixtureBadgeHtml}
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">${posLabel(p.element_type)} · ${getClub(p.team).short_name}</span>
+              ${fxHtml}
+              ${p.status && p.status !== 'a' ? `<span title="${p.news || 'Flagged'}" class="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">!</span>` : ''}
             </div>
-            <div class="text-[11px] text-slate-500 mt-0.5 flex flex-wrap gap-x-2.5">
+            <div class="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2.5">
               <span>Pts: <strong class="text-slate-700">${p.total_points ?? 0}</strong></span>
               <span>Form: <strong class="text-slate-700">${p.form ?? '0.0'}</strong></span>
-              <span>Sel: <strong class="text-slate-700">${p.selected_by_percent ?? '0.0'}%</strong></span>
+              <span>Sel: <strong class="text-slate-700">${p.selected_by_percent ?? '0'}%</strong></span>
             </div>
           </div>
-          <div class="flex items-center gap-2.5 shrink-0">
+          <div class="flex items-center gap-2 shrink-0">
             <span class="font-black text-sm text-slate-900">${formatMoney(p.now_cost)}</span>
             <button
               type="button"
               class="px-3 py-1.5 rounded-xl text-xs font-extrabold transition active:scale-95 ${
                 inSquad
                   ? 'bg-rose-100 hover:bg-rose-200 text-rose-700'
-                  : 'bg-pl-purple hover:bg-pl-purpleDark text-white shadow-2xs'
+                  : 'bg-pl-purple hover:bg-pl-purpleDark text-white'
               }"
             >
-              ${inSquad ? 'Remove' : 'Sign'}
+              ${inSquad ? 'Remove' : 'Add'}
             </button>
           </div>
         `;
-
-        row.querySelector('button').onclick = () => toggleSignPlayer(p);
+        row.querySelector('button').onclick = () => addPlayerToSquad(p);
         listEl.appendChild(row);
       });
     }
 
-    function toggleSignPlayer(playerObj) {
-      const existingIdx = squad.findIndex(x => x.id === playerObj.id);
-      if (existingIdx >= 0) {
-        removePlayer(playerObj.id);
-        return;
-      }
-
-      if (squad.length >= 15) {
-        showToast('Squad is full (15/15). Remove a player on the pitch first.', 'warn');
-        return;
-      }
-
-      const samePosCount = squad.filter(x => x.element_type === playerObj.element_type).length;
-      if (samePosCount >= posMax(playerObj.element_type)) {
-        showToast(`Maximum ${posMax(playerObj.element_type)} ${posLabel(playerObj.element_type)}s allowed in squad.`, 'warn');
-        return;
-      }
-
-      const sameClubCount = squad.filter(x => x.team === playerObj.team).length;
-      if (sameClubCount >= 3) {
-        showToast(`Maximum 3 players allowed from ${getClub(playerObj.team).name}.`, 'warn');
-        return;
-      }
-
-      if (playerObj.now_cost > bank) {
-        showToast(`Insufficient funds! Need ${formatMoney(playerObj.now_cost)}, have ${formatMoney(bank)}.`, 'warn');
-        return;
-      }
-
-      const assignedSlot = findBestAvailableSlot(playerObj.element_type);
-      bank -= playerObj.now_cost;
-      squad.push({
-        id: playerObj.id,
-        web_name: playerObj.web_name,
-        element_type: playerObj.element_type,
-        team: playerObj.team,
-        slot: assignedSlot,
-        price: playerObj.now_cost,
-        selling_price: playerObj.now_cost
-      });
-
-      if (!captainId && assignedSlot < 11) captainId = playerObj.id;
-      else if (!viceId && assignedSlot < 11 && playerObj.id !== captainId) viceId = playerObj.id;
-
-      selectedId = playerObj.id;
-      showToast(`Signed ${playerObj.web_name} (${formatMoney(playerObj.now_cost)})`, 'success');
-      renderAll();
-    }
-
-    // Apply a 1-for-1 transfer suggested by the AI Advisor
-    function applyAiTransfer(outId, inId) {
-      const outPlayer = squad.find(p => p.id === outId);
-      const inPlayer = getLivePlayer(inId);
-      if (!outPlayer || !inPlayer) {
-        showToast('Suggested player could not be found in the current database.', 'warn');
-        return;
-      }
-      if (squad.some(p => p.id === inId)) {
-        showToast(`${inPlayer.web_name} is already in your squad!`, 'info');
-        return;
-      }
-
-      const outLive = getLivePlayer(outId);
-      const refund = outPlayer.selling_price ?? outPlayer.price ?? outLive?.now_cost ?? 0;
-      if (bank + refund < inPlayer.now_cost) {
-        showToast(`Not enough budget for ${inPlayer.web_name} (${formatMoney(inPlayer.now_cost)}).`, 'warn');
-        return;
-      }
-
-      const keptSlot = outPlayer.slot;
-      const wasCap = captainId === outId;
-      const wasVice = viceId === outId;
-
-      const idx = squad.findIndex(p => p.id === outId);
-      bank += refund;
-      squad.splice(idx, 1);
-
-      bank -= inPlayer.now_cost;
-      squad.push({
-        id: inPlayer.id,
-        web_name: inPlayer.web_name,
-        element_type: inPlayer.element_type,
-        team: inPlayer.team,
-        slot: keptSlot,
-        price: inPlayer.now_cost,
-        selling_price: inPlayer.now_cost
-      });
-
-      if (wasCap) captainId = inPlayer.id;
-      if (wasVice) viceId = inPlayer.id;
-      selectedId = inPlayer.id;
-
-      showToast(`AI Transfer Applied: ${outPlayer.web_name || outLive?.web_name} → ${inPlayer.web_name}`, 'success');
-      renderAll();
-    }
-
     // ==========================================
-    // 6B. GEMINI AI SQUAD ADVISOR
+    // 6B. GEMINI AI SQUAD ADVISOR + SMART FALLBACK
     // ==========================================
     async function callGeminiWithBackoff(payload) {
       const apiKey = "";
       const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
-      const delays = [1000, 2000, 4000];
+      const delays = [800, 1600];
 
       for (let attempt = 0; attempt <= delays.length; attempt++) {
         try {
@@ -1137,6 +1073,21 @@
       }
     }
 
+    function getThreeGwFdrAvg(teamId) {
+      const gws = [currentGw, currentGw + 1, currentGw + 2].filter(g => g <= 38);
+      if (!gws.length) return 3;
+      let total = 0;
+      let count = 0;
+      gws.forEach(g => {
+        const matches = getOpponentFixtures(teamId, g);
+        matches.forEach(m => {
+          total += (m.fdr === 0 ? 5 : m.fdr);
+          count++;
+        });
+      });
+      return count ? total / count : 3;
+    }
+
     function getThreeGwOutlook(teamId) {
       return [currentGw, currentGw + 1, currentGw + 2]
         .filter(g => g <= 38)
@@ -1145,6 +1096,113 @@
           return `GW${g}:${opp}`;
         })
         .join(', ');
+    }
+
+    // Deterministic FPL heuristic engine when Gemini API is offline or opened locally without an API key
+    function generateLocalSmartAdvice() {
+      const starters = squad.filter(p => p.slot < 11);
+      const bench = squad.filter(p => p.slot >= 11);
+
+      const scorePlayer = (pObj) => {
+        const live = getLivePlayer(pObj.id) || {};
+        const form = parseFloat(live.form || 0);
+        const pts = live.total_points || 0;
+        const avgFdr = getThreeGwFdrAvg(live.team || pObj.team);
+        const fdrBonus = (3.2 - avgFdr) * 1.8;
+        const statusPenalty = (live.status && live.status !== 'a') ? -8 : 0;
+        return form * 2.2 + (pts / 25) + fdrBonus + statusPenalty;
+      };
+
+      // 1. Captaincy Call
+      const rankedStarters = [...starters].sort((a, b) => scorePlayer(b) - scorePlayer(a));
+      const bestCap = rankedStarters[0] || squad[0];
+      const bestVice = rankedStarters[1] || squad[1];
+      const capLive = getLivePlayer(bestCap.id) || {};
+      const viceLive = bestVice ? (getLivePlayer(bestVice.id) || {}) : {};
+      const capOpp = getOpponentFixtures(capLive.team || bestCap.team, currentGw).map(o => o.label).join(', ');
+      const captainPick = `${bestCap.web_name || capLive.web_name} (${capOpp || 'GW' + currentGw}, Form ${capLive.form || '0.0'}) is your standout Captain pick${bestVice ? `, with ${bestVice.web_name || viceLive.web_name} as Vice-Captain` : ''}.`;
+
+      // 2. Lineup & Bench Tip
+      let lineupTip = 'Your Starting XI already maximizes form and favorable Gameweek ' + currentGw + ' fixtures.';
+      const flaggedStarter = starters.find(s => {
+        const l = getLivePlayer(s.id);
+        return l && l.status && l.status !== 'a';
+      });
+      const healthyOutfieldBench = bench
+        .filter(b => b.element_type !== 1)
+        .sort((a, b) => scorePlayer(b) - scorePlayer(a));
+
+      if (flaggedStarter && healthyOutfieldBench.length > 0) {
+        const fLive = getLivePlayer(flaggedStarter.id);
+        const subIn = healthyOutfieldBench[0];
+        lineupTip = `${flaggedStarter.web_name || fLive?.web_name} has a fitness flag—consider swapping in ${subIn.web_name || getLivePlayer(subIn.id)?.web_name} from your bench.`;
+      } else if (healthyOutfieldBench.length > 0 && starters.length > 0) {
+        const bestBench = healthyOutfieldBench[0];
+        const weakestStarter = [...starters]
+          .filter(s => s.element_type !== 1)
+          .sort((a, b) => scorePlayer(a) - scorePlayer(b))[0];
+        if (weakestStarter && scorePlayer(bestBench) - scorePlayer(weakestStarter) > 2.2) {
+          const bOpp = getOpponentFixtures(bestBench.team, currentGw).map(o => o.label).join('/');
+          lineupTip = `Consider starting ${bestBench.web_name || getLivePlayer(bestBench.id)?.web_name} (${bOpp}) ahead of ${weakestStarter.web_name || getLivePlayer(weakestStarter.id)?.web_name} based on fixture difficulty and form.`;
+        }
+      }
+
+      // 3. Up to 2 Affordable 1-for-1 Transfers
+      const ownedIds = new Set(squad.map(p => p.id));
+      const clubCounts = {};
+      squad.forEach(p => {
+        const t = getLivePlayer(p.id)?.team || p.team;
+        clubCounts[t] = (clubCounts[t] || 0) + 1;
+      });
+
+      const weakestPlayers = [...squad].sort((a, b) => scorePlayer(a) - scorePlayer(b));
+      const transfers = [];
+
+      for (const candidateOut of weakestPlayers) {
+        if (transfers.length >= 2) break;
+        const outLive = getLivePlayer(candidateOut.id) || {};
+        const outTeam = outLive.team || candidateOut.team;
+        const sellPrice = candidateOut.selling_price ?? candidateOut.price ?? outLive.now_cost ?? 0;
+        const maxBudget = bank + sellPrice;
+
+        const replacements = allPlayers
+          .filter(p =>
+            p.element_type === candidateOut.element_type &&
+            !ownedIds.has(p.id) &&
+            p.status === 'a' &&
+            p.now_cost <= maxBudget &&
+            ((clubCounts[p.team] || 0) - (p.team === outTeam ? 1 : 0)) < 3
+          )
+          .sort((a, b) => scorePlayer(b) - scorePlayer(a));
+
+        const bestIn = replacements[0];
+        if (bestIn && scorePlayer(bestIn) - scorePlayer(candidateOut) > 1.8) {
+          const inOpp = getThreeGwOutlook(bestIn.team);
+          const reason = (outLive.status && outLive.status !== 'a')
+            ? `Replaces flagged ${candidateOut.web_name || outLive.web_name} with in-form ${bestIn.web_name} (Form ${bestIn.form}, ${inOpp}).`
+            : `Upgrades form (${outLive.form || '0.0'} → ${bestIn.form}) with strong upcoming fixtures (${inOpp}).`;
+
+          transfers.push({
+            outId: candidateOut.id,
+            outName: candidateOut.web_name || outLive.web_name,
+            inId: bestIn.id,
+            inName: bestIn.web_name,
+            reason
+          });
+          ownedIds.add(bestIn.id);
+        }
+      }
+
+      const flaggedCount = squad.filter(p => {
+        const l = getLivePlayer(p.id);
+        return l && l.status && l.status !== 'a';
+      }).length;
+
+      const verdict = flaggedCount > 0
+        ? `Your squad has ${flaggedCount} flagged player${flaggedCount > 1 ? 's' : ''} and ${formatMoney(bank)} in the bank for Gameweek ${currentGw}. Addressing fitness risks while targeting favorable 3-GW fixture swings will maximize your points ceiling.`
+        : `Your ${squad.length}-man squad is healthy with ${formatMoney(bank)} in the bank and ${freeTransfers} FT available for Gameweek ${currentGw}. Focus on captaincy upside and exploiting green fixture runs.`;
+
+      return { verdict, captainPick, lineupTip, transfers, source: 'Smart FPL Engine' };
     }
 
     async function runAiSquadAnalysis() {
@@ -1258,11 +1316,12 @@ Provide:
         if (!rawText) throw new Error('Empty AI response');
 
         const advice = JSON.parse(rawText);
+        advice.source = 'Gemini AI';
         renderAiAdvice(advice);
       } catch (err) {
-        outputEl.innerHTML = `
-          <p class="text-rose-300 font-semibold">Could not reach the AI Advisor right now. Please try again in a moment.</p>
-        `;
+        // Seamlessly fall back to built-in FPL statistical advisor so it always works
+        const fallbackAdvice = generateLocalSmartAdvice();
+        renderAiAdvice(fallbackAdvice);
       } finally {
         btn.disabled = false;
         btn.innerHTML = `<span>✨ Re-Analyze Team</span>`;
@@ -1271,6 +1330,9 @@ Provide:
 
     function renderAiAdvice(advice) {
       const outputEl = $('aiAdvisorOutput');
+      const sourceTag = advice.source
+        ? `<span class="inline-block text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/15 text-pl-green mb-1.5">${advice.source}</span>`
+        : '';
       const transfersHtml = (advice.transfers && advice.transfers.length > 0)
         ? advice.transfers.map(t => {
             const inLive = getLivePlayer(t.inId);
@@ -1300,7 +1362,10 @@ Provide:
 
       outputEl.innerHTML = `
         <div class="space-y-2.5">
-          <p class="text-xs text-white font-medium">${advice.verdict}</p>
+          <div>
+            ${sourceTag}
+            <p class="text-xs text-white font-medium">${advice.verdict}</p>
+          </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div class="bg-white/10 rounded-lg p-2.5">
               <span class="text-[10px] font-extrabold uppercase tracking-wider text-pl-green block">© Captaincy Call</span>
